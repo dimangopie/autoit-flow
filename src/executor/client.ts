@@ -245,7 +245,7 @@ export class DefaultExecutorClient implements ExecutorClient {
 }
 
 /**
- * Create an AutoIt executor client per docs/CONTRACTS.md §3.2.
+ * Create an AutoIt executor client per docs/reference/CONTRACTS.md §3.2.
  * `dispatchScript` and `tmpDir` may be omitted to use repository/data defaults,
  * but callers normally pass explicit values from config.
  */

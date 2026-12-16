@@ -1,8 +1,8 @@
 # draw-guess-pig — draft example flow
 
 **Status: draft.** This flow is a skeleton for an end-to-end Draw & Guess session. It was
-built from manual recon (see `docs/recon/draw-guess/guide.md`); it has only been validated
-structurally (`flow.validate` / `--dry-run`), not executed end-to-end.
+built from earlier manual UI exploration; it has only been validated structurally
+(`flow.validate` / `--dry-run`), not executed end-to-end.
 
 ## What it does
 
@@ -20,7 +20,7 @@ structurally (`flow.validate` / `--dry-run`), not executed end-to-end.
 
 All `x`/`y` and `from`/`to` values are **absolute screen pixels** on a 2560×1600 desktop at
 150% DPI scaling. The game is fullscreen at `0,0,2560,1600`, so screen coordinates equal
-window-relative coordinates. The click targets come from the recon guide:
+window-relative coordinates. The targets below were measured during earlier manual UI exploration:
 
 | UI element | x | y |
 | --- | --- | --- |
@@ -43,10 +43,10 @@ with calibrated strokes before relying on the resulting picture.
 
 ## Known limitations (tune before real use)
 
-- **No settle delay.** The engine has no sleep step; the recon notes recommend ~2–3 s after
+- **No settle delay.** The engine has no sleep step; earlier observations recommend ~2–3 s after
   the game window appears for the main menu to finish loading. Add a `wait.for` step or
   handle retries on the target machine.
-- **Missed clicks.** The recon notes report that the first synthetic click after another
+- **Missed clicks.** Earlier observations report that the first synthetic click after another
   process/screenshot may not register; re-activating the game window or retrying helps.
 - The game is a Unity window with no Win32 controls, so this flow clicks coordinates
   rather than selecting controls by name.
@@ -59,4 +59,4 @@ af flow run draw-guess-pig --dry-run --input steamExe="C:\Program Files (x86)\St
 ```
 
 `process.start` needs `process.start` permission in the daemon config (see
-`docs/CONTRACTS.md`).
+`docs/reference/CONTRACTS.md`).

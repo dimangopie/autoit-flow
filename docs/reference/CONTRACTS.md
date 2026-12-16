@@ -1,18 +1,18 @@
 # AutoIt Flow 实现契约（MVP 里程碑）
 
 本文件是各子模块之间的硬接口。**改动契约需先通知 lead**；实现细节在各自模块内决定。
-规划见 [PLAN.md](../PLAN.md)。当前里程碑目标：CLI + daemon + AutoIt 执行器可用，并能用流程完成真实桌面任务（Draw & Guess 验证）。
+规划见 [PLAN.md](../../PLAN.md)。当前里程碑目标：CLI + daemon + AutoIt 执行器可用，并能用流程完成真实桌面任务。
 
 ## 1. 目录所有权（避免并发冲突）
 
 | 目录/文件 | 所有者 | 说明 |
 |---|---|---|
-| `PLAN.md`, `README.md`, `docs/CONTRACTS.md`, `package.json`, `tsconfig.json`, `.gitignore` | lead | 结构与契约 |
+| `PLAN.md`, `README.md`, `docs/reference/CONTRACTS.md`, `package.json`, `tsconfig.json`, `.gitignore` | lead | 结构与契约 |
 | `src/shared/**`, `src/config.ts` | lead（可提出修改建议） | 共享类型、错误、配置；如需新增字段通知 lead |
 | `executor/**`, `src/executor/**`, `tests/executor/**` | executor 子代理 | AutoIt 执行器与 Node 客户端 |
 | `src/cli/**`, `src/daemon/**`, `src/server/**`, `src/store/**`, `src/observe/**`, `tests/cli/**`, `tests/core/**` | core 子代理 | CLI、daemon、命令路由、wait、trace、config、最小 observe |
 | `src/flow/**`, `src/cli/flow*.ts`（如需要）, `examples/flows/**`, `tests/flow/**` | flow 子代理（第二阶段） | 流程引擎、校验、导入导出、from-trace |
-| `docs/recon/**`, `artifacts/**` | recon 子代理 | 游戏 UI 勘察记录与截图（不污染源码目录） |
+| `docs/README.md`, `docs/0*/**`, `docs/testing/**`, `artifacts/**` | lead | 使用说明、测试记录与测试产物 |
 
 - 不要修改不属于自己的目录；不要提交 `node_modules/`、`dist/`、`artifacts/`。
 - 运行时数据一律在数据目录（默认 `%APPDATA%\autoit-flow\`，`AF_HOME` 可覆盖），不能写进仓库。

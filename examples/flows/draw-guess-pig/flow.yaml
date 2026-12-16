@@ -1,14 +1,14 @@
 # Draw & Guess ("Draw&Guess") — draw a pig — DRAFT flow.
 #
-# Status: draft. The click coordinates below come from manual recon on a 150% DPI,
-# 2560x1600 desktop (docs/recon/draw-guess/guide.md) and are absolute screen pixels.
+# Status: draft. The click coordinates below come from earlier manual UI exploration on a
+# 150% DPI, 2560x1600 desktop and are absolute screen pixels.
 # The desktop is fullscreen 0,0,2560,1600 so screen == window-relative coordinates.
 # Re-check coordinates on the target machine before running for real, and prefer
 # `af flow run draw-guess-pig --dry-run` first.
 #
 # Not represented here:
 #   * a fixed settle delay after the game window appears (the engine has no sleep step;
-#     the recon notes recommend ~2-3 s for the main menu to finish loading);
+#     earlier observations recommend ~2-3 s for the main menu to finish loading);
 #   * the game may miss the first synthetic click after another process/screenshot;
 #     re-activate the game window if a click does not register.
 steps:

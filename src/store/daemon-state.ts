@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { dirname } from 'node:path';
 import { getPaths } from '../config.js';
 
-/** Contents of `<dataDir>/daemon.json` (docs/CONTRACTS.md §4.1). */
+/** Contents of `<dataDir>/daemon.json` (docs/reference/CONTRACTS.md §4.1). */
 export interface DaemonState {
   port: number;
   pid: number;

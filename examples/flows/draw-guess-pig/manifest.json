@@ -4,7 +4,7 @@
   "name": "Draw & Guess - draw a pig (draft)",
   "version": "0.1.0",
   "status": "draft",
-  "description": "DRAFT end-to-end flow for Draw & Guess (Steam app 1483870): launch the game, open a private 茶绘 room, draw a placeholder pig on the canvas, take a screenshot and leave. Coordinates are absolute screen pixels measured on a 2560x1600 desktop at 150% DPI scaling (see examples/flows/draw-guess-pig/README.md and docs/recon/draw-guess/guide.md). Not yet validated end-to-end: re-check coordinates on the target machine before using.",
+  "description": "DRAFT end-to-end flow for Draw & Guess (Steam app 1483870): launch the game, open a private 茶绘 room, draw a placeholder pig on the canvas, take a screenshot and leave. Coordinates are absolute screen pixels measured on a 2560x1600 desktop at 150% DPI scaling (see examples/flows/draw-guess-pig/README.md). Not yet validated end-to-end: re-check coordinates on the target machine before using.",
   "inputs": [
     {
       "name": "steamExe",
