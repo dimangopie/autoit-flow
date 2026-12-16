@@ -5,6 +5,24 @@ pixels; screenshots are physical pixels. Run from PowerShell and convert output 
 `| ConvertFrom-Json` if you need to inspect fields. Every command returns
 `{ ok, data, meta }` or `{ ok:false, error, meta }`.
 
+## 0. Observe first — never make coordinates the first choice
+
+Build every locator from an observation model so the same flow survives resolution/DPI changes,
+window moves and theme changes:
+
+| Target | Preferred observation | Do not |
+| --- | --- | --- |
+| Standard window/control | `window list/info/tree`, `--process`/`--title`/`--class` selectors | copy `hwnd` / screen coordinates |
+| Button, label, dialog text | `ocr.read` / `ocr.find` (`locate-text`, `region-text`) | guess the button center |
+| Color swatch, highlight, region | `screen.shot --rect` → `image.color.find` (`locate-color`, `region-color`) | hardcode swatch coordinates |
+| Icon, stylized/custom-drawn game UI | detector/template (when available) or agent screenshot vision | silently fall back to a fixed click point |
+
+The locator step must output `screenX/screenY` (or `x/y`) at run time; the action step consumes
+those outputs. Flow inputs should be semantic (`text`, `color`, `selector`, `rect`, `tolerance`,
+`occurrence`). A literal `x`/`y` input is acceptable only in a tiny documented atom flow when no
+observation can identify the target — never as the main path of a general app flow. Use
+`retry`/`wait.for` around observation steps, and add `expect` for the postcondition.
+
 ## 1. Region → color → click (色域/取色)
 
 Goal: click a specific colored swatch/region inside a selected screen rectangle.
@@ -51,7 +69,7 @@ Notes:
 
 ## 3. Flow version of the above
 
-`examples/flows/vision-click/flow.yaml`:
+`examples/flows/region-text/flow.yaml` (the shipped flow; `locate-text` is the full-screen variant):
 
 ```yaml
 steps:
@@ -64,24 +82,26 @@ steps:
     with:
       image: "{{ steps.shot.path }}"
       text: "{{ inputs.text }}"
+      lang: "{{ inputs.lang }}"
+      occurrence: "{{ inputs.occurrence }}"
       origin: { x: "{{ steps.shot.x }}", y: "{{ steps.shot.y }}" }
-  - id: click
-    action: input.click
-    with:
-      x: "{{ steps.find.x }}"
-      y: "{{ steps.find.y }}"
-    when: "{{ steps.find.found }}"
 outputs:
   found: "{{ steps.find.found }}"
+  x: "{{ steps.find.x }}"
+  y: "{{ steps.find.y }}"
+  screenX: "{{ steps.find.screenX }}"
+  screenY: "{{ steps.find.screenY }}"
+  shotPath: "{{ steps.shot.path }}"
 ```
 
 Run:
 
 ```powershell
-af flow validate C:\path\to\vision-click
-af flow save C:\path\to\vision-click
-af flow run vision-click --input rect=0,0,2560,1600 --input text=开始 --dry-run
-af flow run vision-click --input rect=0,0,2560,1600 --input text=开始
+af flow validate examples/flows/region-text
+af flow save examples/flows/region-text
+af flow run region-text --input rect=0,0,2560,1600 --input text=开始 --dry-run
+af flow run region-text --input rect=0,0,2560,1600 --input text=开始
+# Then `click-text` (or `click-color`) reuses a locate atom via flow.call and clicks its output.
 ```
 
 For color instead of text, swap the `find` step for:
@@ -115,7 +135,7 @@ Create small atom flows (`locate-text`, `locate-color`, `focus-window`) and comp
 The `flow.call` step's data is `{ flowId, ok, steps, outputs?, durationMs }`. `save: { hit: outputs }`
 stores the callee's outputs under `steps.locate.hit`; later steps read e.g.
 `{{ steps.locate.hit.screenX }}`. Avoid calling a flow from itself (cycle detection errors). Keep each atom flow's inputs
-typed in its `manifest.json` (string/number/boolean/object/array).
+typed in its `manifest.json` (`string|number|boolean|json|path`).
 
 ## 5. Trace → draft flow → tested flow
 

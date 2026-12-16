@@ -15,8 +15,9 @@ you can use a CLI/API directly.
 Every `af` call prints exactly one JSON envelope: `{ ok, data | error, meta: { traceId, elapsedMs } }`.
 
 1. **See**: `af window list`, `af screen shot -o <png>`, `af window tree <selector>`, `af ocr read <png>`, `af image info <png>`.
-2. **Decide**: prefer OCR/text matching and color matching over guessing coordinates. You can inspect
-   screenshots with your own vision when available.
+2. **Decide**: locate the target with an **observation model first** — window/control tree, OCR text,
+   color matching, or a detector/agent vision when available. Do **not** guess or hardcode screen
+   coordinates as the default; coordinates are only a fallback for targets no observation can identify.
 3. **Act**: keep a window active (`af click ... --hwnd <h>` auto-activates for click/key/type when a
    selector is given), then `af click`, `af key`, `af type`, `af drag`, `af set-text`.
 4. **Verify**: take a new screenshot / OCR / window list; never assume the action landed.
@@ -26,6 +27,38 @@ Every `af` call prints exactly one JSON envelope: `{ ok, data | error, meta: { t
 Start the daemon implicitly by running any command (`af daemon start` is optional). All paths in
 flow files and image/OCR commands should be **absolute**; coordinates are **physical screen pixels**
 (DPI-aware, usually 150% = 1.5x; screenshots are physical pixels).
+
+## Observation first, coordinates last (generalization rule)
+
+Flows should keep working when the window moves, the resolution/DPI changes, the theme changes, or
+the UI is on another machine. The way to get that is to **identify targets semantically and let an
+observation primitive produce the coordinates at run time**:
+
+1. **Window/control observations** — use `window list/info/tree` and selectors (`--process`,
+   `--title`, `--class`, `--hwnd`) for focus, waits and standard controls; never copy an `hwnd` or
+   screen position from one run into a reusable flow.
+2. **OCR / text** — `ocr.read` + `ocr.find` (or the `locate-text` / `region-text` flows) for buttons,
+   labels, menus, dialogs. Prefer visible text (`text: "确定"`) over a pixel position.
+3. **Color / region matching** — `image.color.sample` + `image.color.find` (or `locate-color` /
+   `region-color`) for color swatches, selection highlights, progress bars, or solid UI regions.
+   Use a region rect (`screen.shot --rect`) to limit the search area and reduce false matches.
+4. **Detectors / agent vision** — use template/YOLO detection when available (planned; the skill's
+   model-first rule applies as soon as such a command exists), and your own screenshot vision for
+   icon-only, stylized or custom-drawn UI that OCR/color cannot separate.
+
+Only fall back to literal coordinates when no observation can identify the target (for example a
+unique visual game button or a one-off positioning click). When you must:
+
+- Verify it visually with a fresh screenshot and prefer a retry/wait before clicking.
+- Keep the coordinate in the smallest possible atom flow as an input, derive it relative to a
+  window/observation anchor when possible, and document the tested resolution and DPI.
+- Do not use coordinate-heavy flows as templates for new apps — rebuild the locator with OCR,
+  color, selectors or detection first.
+
+In a reusable flow, inputs should be semantic (`text`, `color`, `selector`, `rect`, `tolerance`,
+`occurrence`), not `x`/`y` copied from a previous run. Let an observation step produce
+`screenX/screenY` and pass that to `input.click`/`input.drag`. This is the difference between a
+one-off script and a flow that generalizes.
 
 ## Common commands
 
@@ -56,14 +89,15 @@ commands do not need approval.
 
 ## Pipeline thinking (compose primitives)
 
-A pipeline passes **artifacts** from one primitive to the next. The key bridge is coordinates:
+A pipeline passes **artifacts** from one primitive to the next. Observation results become
+coordinates at run time — never hardcode them in reusable flows:
 
 - `screen.shot` returns `{ path, x, y, width, height }` where `(x,y)` is the screen position of the
   image's top-left pixel.
 - `image.*` and `ocr.*` work in **image pixels**. Pass `--origin` / `origin: {x,y}` (the shot's
   `x,y`) to also get **screen** coords for clicking: `image.color.find` returns `screenX/screenY`
   (alias `x/y`), `ocr.find` returns `screenX/screenY` (`x/y`).
-- Examples of pipelines:
+- Examples of pipelines (all start from an observation, not a guessed click point):
   - **Region → color → click**: `screen shot --rect ...` → `image.color.find --color ... --origin <shot.x>,<shot.y>` → `click --x screenX --y screenY`. This is "选区截图 + 抽取/匹配颜色".
   - **Region → text → click**: `screen shot` → `ocr.find --text "确定" --origin <shot.x>,<shot.y>` → click `x/y`. This is "选区截图 + 文本".
   - **Color → assert → branch**: sample a pixel (`image.color.sample`) and compare its `hex`; use
@@ -81,7 +115,7 @@ whitespace that OCR inserts between CJK characters, `--regex` enables regex, `--
 the N-th match. All image/OCR commands accept either an image path or a live selector/rect to
 capture, and `ocr` results include `boxes`.
 
-Use a visual/agent screenshot when OCR is weak (icons, custom-drawn UI, games), and use
+Use a visual/agent screenshot or detector when OCR is weak (icons, custom-drawn UI, games), and use
 `window tree` when the target is a standard Win32 control app. More recipes: see
 `references/pipeline-cookbook.md` in this skill folder.
 
@@ -121,12 +155,14 @@ af flow list ; af flow show <id> ; af flow export <id> -o <id>.flowpack
 af flow import <id>.flowpack
 ```
 
-Rules that keep flows reusable: kebab-case `id`, typed inputs with defaults instead of hard-coded
-coordinates, one responsibility per flow, compose with `flow.call` rather than copy-paste, mark
-experimental flows `draft`, only `active` when tested. Use `retry` for transient UI waits (e.g.
-finding a window/text) and `expect` for postconditions. Avoid `sleep` assumptions — prefer
-`wait.for` or retry. Do not embed secrets in flows. A flow that starts/closes processes still obeys
-the L2 allowlist.
+Rules that keep flows reusable: kebab-case `id`; typed **semantic** inputs (`text`, `color`,
+`selector`, `rect`, `tolerance`) with defaults instead of hard-coded coordinates; locate targets
+with an observation step and pass its outputs to `input.*`; one responsibility per flow; compose
+with `flow.call` rather than copy-paste; mark experimental flows `draft`, only `active` when tested.
+Use `retry` for transient UI waits (e.g. finding a window/text/detection) and `expect` for
+postconditions. Avoid `sleep` assumptions — prefer `wait.for` or retry. If a coordinate fallback is
+unavoidable, isolate it in a tiny input-driven atom flow and document resolution/DPI. Do not embed
+secrets in flows. A flow that starts/closes processes still obeys the L2 allowlist.
 
 Minimal pipeline flow (`examples/flows/vision-click` style):
 
