@@ -52,7 +52,7 @@ stdout 只输出一个 JSON 对象；日志/诊断走 stderr。
 | `window.activate` | `{ "hwnd": number }` | `{ "hwnd": number }` |
 | `window.close` | `{ "hwnd": number, "force"?: boolean }` | `{ "closed": boolean }`（`force` 用 ProcessClose 结束该窗口所属进程） |
 | `window.show` | `{ "hwnd": number, "state": "maximize"\|"minimize"\|"restore" }` | `{ "hwnd": number }` |
-| `window.move` | `{ "hwnd": number, "x": n, "y": n, "width": n, "height": n }` | `{ "hwnd": number }` |
+| `window.move` | `{ "hwnd": number, "x": n, "y": n, "width": n, "height": n }` | `{ "hwnd": number }`（x/y/width/height 按 Win32 原始窗口矩形定位，即 WinMove 语义） |
 | `window.tree` | `{ "hwnd": number, "depth"?: number, "maxNodes"?: number }` | `{ "controls": ControlNode[] }`（Win32 子控件树；按深度优先嵌套） |
 | `screen.capture` | `{ "output": "<abs png>", "hwnd"?: number, "rect"?: {x,y,width,height}, "monitor"?: number }` | `ScreenshotResult`（`path` 为 png 绝对路径；`hwnd` 截窗口矩形；`rect` 屏幕坐标裁剪；`monitor` 1 起始，默认主屏） |
 | `screen.info` | `{}` | `{ "monitors": [{ "index": 1, "x": n, "y": n, "width": n, "height": n, "primary": true }] }` |
@@ -73,6 +73,7 @@ stdout 只输出一个 JSON 对象；日志/诊断走 stderr。
 - `window.tree` 的 control 坐标用屏幕坐标（与 click 一致）。
 - `screen.capture` 目录不存在时由调用方保证；文件名由调用方给出。
 - `input.click` 前是否先激活窗口由上层（daemon/flow）决定，执行器不隐式换焦点。
+- `window.info`/`window.list`/`screen.capture` 的窗口矩形使用 DWM 可见边框（排除 Win10/11 不可见调整边框），而 `window.move` 使用 Win32 原始矩形；对非最大化的普通窗口应用，两者可能相差 1–8 px（不可见边框），这是 Windows 行为，属正常现象；全屏/最大化窗口无差异。
 - 可选加分（不阻塞 MVP）：`uia.query`、`window.find`、`control.gettext`。若实现，写入本文件。
 
 ### 3.2 Node 客户端接口（`src/executor/client.ts`，executor 子代理实现）

@@ -1,0 +1,27 @@
+# Safe example flow: window.list -> screen.shot -> observe.
+# Read-only: no input is sent, no process or window is started/closed/changed.
+steps:
+  - id: list-windows
+    action: window.list
+    with:
+      visibleOnly: "{{ inputs.visibleOnly }}"
+    save:
+      windows: windows
+
+  - id: screenshot
+    action: screen.shot
+    with: {}
+    save:
+      screenshot: path
+
+  - id: observe
+    action: observe
+    with:
+      withTree: "{{ inputs.withTree }}"
+      withScreenshot: false
+    expect:
+      ok: true
+
+outputs:
+  windows: "{{ steps.list-windows.windows }}"
+  screenshot: "{{ steps.screenshot.path }}"

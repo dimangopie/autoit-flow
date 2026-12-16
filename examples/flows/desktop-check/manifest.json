@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "desktop-check",
+  "name": "Desktop check (safe, read-only)",
+  "version": "1.0.0",
+  "status": "active",
+  "description": "Read-only example flow: lists visible top-level windows, takes a screenshot, and builds an observe snapshot of the foreground window. Sends no input and starts/closes no process.",
+  "inputs": [
+    {
+      "name": "visibleOnly",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Only list visible windows"
+    },
+    {
+      "name": "withTree",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Include the UI tree of the foreground window in the observe snapshot"
+    }
+  ],
+  "outputs": [],
+  "tags": ["safe", "example", "read-only"]
+}

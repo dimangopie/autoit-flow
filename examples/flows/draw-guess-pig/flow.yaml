@@ -1,0 +1,192 @@
+# Draw & Guess ("Draw&Guess") — draw a pig — DRAFT flow.
+#
+# Status: draft. The click coordinates below come from manual recon on a 150% DPI,
+# 2560x1600 desktop (docs/recon/draw-guess/guide.md) and are absolute screen pixels.
+# The desktop is fullscreen 0,0,2560,1600 so screen == window-relative coordinates.
+# Re-check coordinates on the target machine before running for real, and prefer
+# `af flow run draw-guess-pig --dry-run` first.
+#
+# Not represented here:
+#   * a fixed settle delay after the game window appears (the engine has no sleep step;
+#     the recon notes recommend ~2-3 s for the main menu to finish loading);
+#   * the game may miss the first synthetic click after another process/screenshot;
+#     re-activate the game window if a click does not register.
+steps:
+  - id: launch-game
+    action: process.start
+    with:
+      path: "{{ inputs.steamExe }}"
+      args: ["-applaunch", "1483870"]
+
+  - id: wait-for-game-window
+    action: wait.for
+    with:
+      for: window
+      process: "{{ inputs.gameProcess }}"
+      timeoutMs: 180000
+
+  - id: activate-game
+    action: window.activate
+    with:
+      process: "{{ inputs.gameProcess }}"
+
+  # --- main menu: 创建房间 → 私人 → mode card → 茶绘 → 确认 -----------------
+  - id: click-create-room
+    action: input.click
+    with:
+      x: 954
+      y: 950
+
+  - id: click-private
+    action: input.click
+    with:
+      x: 938
+      y: 1013
+
+  - id: click-mode-card
+    action: input.click
+    with:
+      x: 1717
+      y: 445
+
+  - id: click-tezhi-mode
+    action: input.click
+    with:
+      x: 1611
+      y: 283
+
+  - id: click-confirm-room
+    action: input.click
+    with:
+      x: 1480
+      y: 1397
+
+  # --- drawing tools ---------------------------------------------------------
+  - id: click-tezhi-tab
+    action: input.click
+    with:
+      x: 563
+      y: 180
+
+  - id: click-brush
+    action: input.click
+    with:
+      x: 256
+      y: 475
+
+  - id: click-color-swatch
+    action: input.click
+    with:
+      x: 256
+      y: 1163
+
+  # --- draw the pig: PLACEHOLDER stroke coordinates --------------------------
+  # Canvas spans roughly x 330-2380, y 260-1300. The strokes below only sketch a
+  # rough pig outline inside that area; replace with calibrated coordinates.
+  - id: draw-body-start
+    action: input.move
+    with:
+      x: 800
+      y: 900
+
+  - id: draw-body-top
+    action: input.drag
+    with:
+      from: "800,900"
+      to: "1500,760"
+      durationMs: 500
+
+  - id: draw-body-bottom
+    action: input.drag
+    with:
+      from: "800,1050"
+      to: "1500,1180"
+      durationMs: 500
+
+  - id: draw-body-front
+    action: input.drag
+    with:
+      from: "1500,760"
+      to: "1520,1180"
+      durationMs: 350
+
+  - id: draw-head
+    action: input.drag
+    with:
+      from: "1520,880"
+      to: "1780,1020"
+      durationMs: 400
+
+  - id: draw-ear
+    action: input.drag
+    with:
+      from: "1600,880"
+      to: "1660,760"
+      durationMs: 250
+
+  - id: draw-eye
+    action: input.click
+    with:
+      x: 1710
+      y: 930
+
+  - id: draw-snout
+    action: input.drag
+    with:
+      from: "1770,1020"
+      to: "1840,1050"
+      durationMs: 200
+
+  - id: draw-tail
+    action: input.drag
+    with:
+      from: "800,900"
+      to: "700,980"
+      durationMs: 250
+
+  # --- proof screenshot + leave ----------------------------------------------
+  - id: snapshot-canvas
+    action: screen.shot
+    with: {}
+    save:
+      canvasShot: path
+
+  - id: click-undo
+    action: input.click
+    with:
+      x: 2205
+      y: 1340
+
+  - id: click-back
+    action: input.click
+    with:
+      x: 120
+      y: 178
+
+  - id: click-confirm-back
+    action: input.click
+    with:
+      x: 1145
+      y: 865
+
+  - id: click-exit-game
+    action: input.click
+    with:
+      x: 2365
+      y: 204
+
+  - id: shutdown-steam
+    action: process.start
+    with:
+      path: "{{ inputs.steamExe }}"
+      args: ["-shutdown"]
+
+  - id: wait-for-steam-exit
+    action: wait.for
+    with:
+      for: process-exit
+      name: "steam"
+      timeoutMs: 60000
+
+outputs:
+  canvasShot: "{{ steps.snapshot-canvas.path }}"
