@@ -1,0 +1,718 @@
+"""Runtime object and the public Python API namespaces."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import platform
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from .config import (
+    detect_autoit_path,
+    ensure_data_dirs,
+    get_data_dir,
+    load_config,
+    resolve_autoit_path,
+    update_config,
+)
+from .errors import AfError
+from .executor import ExecutorClient, default_dispatch_script
+from .handlers import register_core_handlers, register_vision_handlers
+from .flows import register_flow_handlers
+from .traces import TraceStore, summarize_trace_data
+
+VERSION = "0.2.0"
+
+
+class RequestContext:
+    """Per-call context passed to command handlers and flow steps."""
+
+    def __init__(self, runtime: "Runtime", trace_id: str):
+        self.runtime = runtime
+        self.trace_id = trace_id
+        self.warnings: list[str] = []
+        self.audits: list[dict[str, Any]] = []
+
+    @property
+    def stopped(self) -> bool:
+        return self.runtime._stop_event.is_set()
+
+    def warn(self, message: str) -> None:
+        if message not in self.warnings:
+            self.warnings.append(message)
+
+    def audit(self, record: dict[str, Any]) -> None:
+        self.audits.append(record)
+
+    def config(self) -> dict[str, Any]:
+        return self.runtime.get_config()
+
+    def exec(self, command: str, params: dict[str, Any] | None = None, *, timeout_ms: int | None = None) -> Any:
+        return self.runtime._exec(command, params or {}, timeout_ms=timeout_ms)
+
+    def wait(self, seconds: float) -> None:
+        self.runtime._stop_event.wait(max(0.0, seconds))
+
+
+class Runtime:
+    """An AutoIt Flow runtime.
+
+    The runtime object itself owns configuration, the AutoIt executor, traces and
+    the flow store. There is no daemon process, HTTP server or CLI dependency.
+    """
+
+    def __init__(self, *, data_dir: str | Path | None = None, autoit_path: str | None = None,
+                 config: dict[str, Any] | None = None, timeout_ms: int | None = None):
+        self.version = VERSION
+        self.python_version = platform.python_version()
+        self.data_dir = get_data_dir(data_dir)
+        self.paths = ensure_data_dirs(self.data_dir)
+        self.started_at = _now_iso()
+        self._stop_event = threading.Event()
+        self._autoit_override = autoit_path
+        self._timeout_ms = timeout_ms
+        self._executor: ExecutorClient | None = None
+        self._executor_key: tuple[str, str] | None = None
+        self._handlers: dict[str, Any] = {}
+        if config:
+            update_config(self.data_dir, config)
+        self.trace_store = TraceStore(self.data_dir)
+        register_core_handlers(self)
+        register_vision_handlers(self)
+        register_flow_handlers(self)
+        self.windows = WindowsAPI(self)
+        self.process = ProcessAPI(self)
+        self.screen = ScreenAPI(self)
+        self.cursor = CursorAPI(self)
+        self.input = InputAPI(self)
+        self.clipboard = ClipboardAPI(self)
+        self.wait = WaitAPI(self)
+        self.image = ImageAPI(self)
+        self.ocr = OcrAPI(self)
+        self.config = ConfigAPI(self)
+        self.flows = FlowAPI(self)
+        self.flow = self.flows
+        self.traces = TracesAPI(self)
+        self.trace = self.traces
+        self.last_trace_id: str | None = None
+
+    # -- lifecycle ---------------------------------------------------------
+
+    def close(self) -> None:
+        self._stop_event.set()
+        if self._executor is not None:
+            self._executor.close()
+            self._executor = None
+            self._executor_key = None
+
+    def __enter__(self) -> "Runtime":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    # -- configuration / executor -----------------------------------------
+
+    def get_config(self) -> dict[str, Any]:
+        return load_config(self.data_dir)
+
+    def action_names(self) -> list[str]:
+        return list(self._handlers.keys())
+
+    def _dispatch_path(self, cfg: dict[str, Any]) -> Path:
+        configured = cfg.get("executorScript") or os.environ.get("AF_DISPATCH")
+        path = Path(configured).expanduser() if configured else default_dispatch_script()
+        if not path.is_absolute():
+            path = (Path.cwd() / path).resolve()
+        return path
+
+    def _exec(self, command: str, params: dict[str, Any] | None = None, *, timeout_ms: int | None = None) -> Any:
+        cfg = self.get_config()
+        autoit = resolve_autoit_path(cfg, self._autoit_override)
+        dispatch = self._dispatch_path(cfg)
+        key = (autoit, str(dispatch))
+        if self._executor is None or self._executor_key != key:
+            if self._executor is not None:
+                self._executor.close()
+            self._executor = ExecutorClient(autoit, dispatch, self.paths["tmpDir"],
+                                             timeout_ms=15000)
+            self._executor_key = key
+        return self._executor.call(command, params or {}, timeout_ms=timeout_ms)
+
+    # -- call tracing ------------------------------------------------------
+
+    def call(self, command: str, args: dict[str, Any] | None = None, **kwargs: Any) -> Any:
+        """Invoke a registered action by its internal command name and record a trace."""
+        merged: dict[str, Any] = {}
+        if args:
+            if not isinstance(args, dict):
+                raise AfError("USAGE_ERROR", "args must be a mapping")
+            merged.update(args)
+        merged.update(kwargs)
+        handler = self._handlers.get(command)
+        if handler is None:
+            raise AfError("USAGE_ERROR", f"Unknown command: {command}",
+                          hint="Use a public Runtime namespace method, or see Runtime.action_names().")
+        trace_id = str(uuid.uuid4())
+        self.last_trace_id = trace_id
+        ctx = RequestContext(self, trace_id)
+        started = time.monotonic()
+        ok = False
+        data: Any = None
+        error: dict[str, Any] | None = None
+        try:
+            data = handler(merged, ctx)
+            ok = True
+            return data
+        except AfError as exc:
+            error = exc.to_payload()
+            raise
+        except Exception as exc:
+            error = {"code": "INTERNAL_ERROR", "message": str(exc)}
+            raise AfError("INTERNAL_ERROR", str(exc)) from exc
+        finally:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            entry: dict[str, Any] = {
+                "traceId": trace_id, "ts": _now_iso(), "command": command,
+                "args": summarize_trace_data(merged), "ok": ok, "elapsedMs": elapsed_ms,
+            }
+            if error is not None:
+                entry["error"] = error
+            if data is not None:
+                entry["data"] = summarize_trace_data(data)
+            if ctx.warnings:
+                entry["warnings"] = list(ctx.warnings)
+            if ctx.audits:
+                entry["audit"] = list(ctx.audits)
+            try:
+                self.trace_store.append(entry)
+            except Exception:
+                pass
+
+    # -- diagnostics -------------------------------------------------------
+
+    def ping(self) -> dict[str, Any]:
+        return self.call("system.ping")
+
+    def observe(self, **kwargs: Any) -> dict[str, Any]:
+        """Capture a snapshot of the active (or selected) window.
+
+        Supported options mirror the former `observe` command: withTree,
+        withScreenshot, withUia, withOcr, withDetect, withTemplates, plus window
+        selector fields and snake_case aliases such as with_tree.
+        """
+        mapping = {
+            "with_tree": "withTree", "with_screenshot": "withScreenshot",
+            "with_uia": "withUia", "with_ocr": "withOcr", "with_detect": "withDetect",
+            "with_templates": "withTemplates", "max_nodes": "maxNodes",
+            "title_regex": "titleRegex", "class_": "class",
+            "screenshot_output": "screenshotOutput", "detect_desc": "detectDesc",
+        }
+        args: dict[str, Any] = {}
+        for key, value in kwargs.items():
+            if value is None:
+                continue
+            args[mapping.get(key, key)] = value
+        return self.call("observe", args)
+
+    def doctor(self) -> dict[str, Any]:
+        return self.call("system.doctor")
+
+    def _doctor_report(self) -> dict[str, Any]:
+        checks: list[dict[str, Any]] = []
+        cfg: dict[str, Any]
+        config_error: str | None = None
+        config_exists = self.paths["configFile"].exists()
+        try:
+            cfg = self.get_config()
+        except Exception as exc:
+            config_error = str(exc)
+            cfg = {}
+        py_ok = os.sys.version_info >= (3, 10)  # type: ignore[attr-defined]
+        checks.append({"name": "python", "ok": py_ok,
+                       "message": f"Python {self.python_version}" + ("" if py_ok else " (requires >= 3.10)"),
+                       "details": {"version": self.python_version, "required": ">=3.10"}})
+        autoit = None
+        source = "none"
+        try:
+            if self._autoit_override:
+                autoit, source = self._autoit_override, "override"
+            elif cfg.get("autoItPath"):
+                autoit, source = cfg["autoItPath"], "config"
+            else:
+                autoit = detect_autoit_path()
+                source = "detected" if autoit else "none"
+        except Exception:
+            pass
+        autoit_ok = bool(autoit and Path(autoit).exists())
+        checks.append({
+            "name": "autoItPath", "ok": autoit_ok,
+            "message": (f"AutoIt3.exe found ({source}): {autoit}" if autoit_ok else
+                        (f"AutoIt3.exe not found at: {autoit}" if autoit else
+                         "AutoIt3.exe not found; set config autoItPath or env AF_AUTOIT")),
+            "details": {"path": autoit, "source": source},
+        })
+        data_ok = True
+        data_error = None
+        probe = self.paths["dataDir"] / f".doctor-{os.getpid()}-{time.time_ns()}.tmp"
+        try:
+            self.paths["dataDir"].mkdir(parents=True, exist_ok=True)
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+        except Exception as exc:
+            data_ok, data_error = False, str(exc)
+            try:
+                probe.unlink(missing_ok=True)
+            except OSError:
+                pass
+        checks.append({"name": "dataDirWritable", "ok": data_ok,
+                       "message": (f"Data directory writable: {self.paths['dataDir']}" if data_ok
+                                   else f"Data directory not writable: {self.paths['dataDir']}"),
+                       "details": {"path": str(self.paths["dataDir"]),
+                                   **({"error": data_error} if data_error else {})}})
+        checks.append({"name": "config", "ok": config_error is None,
+                       "message": (f"config.json is invalid: {config_error}" if config_error else
+                                   (f"config.json readable: {self.paths['configFile']}" if config_exists else
+                                    f"config.json not present (defaults in use): {self.paths['configFile']}")),
+                       "details": {"path": str(self.paths["configFile"]), "exists": config_exists,
+                                   **({"error": config_error} if config_error else {})}})
+        dispatch = self._dispatch_path(cfg)
+        script_ok = dispatch.exists()
+        checks.append({"name": "executorScript", "ok": script_ok,
+                       "message": (f"Executor script present: {dispatch}" if script_ok
+                                   else f"Executor script missing: {dispatch}"),
+                       "details": {"path": str(dispatch)}})
+        checks.append({"name": "runtime", "ok": True, "message": "runtime object ready (no daemon)",
+                       "details": {"version": self.version, "python": self.python_version,
+                                   "startedAt": self.started_at}})
+        return {"healthy": all(c["ok"] for c in checks), "checks": checks,
+                "summary": {"pythonVersion": self.python_version, "autoItPath": autoit,
+                            "dataDir": str(self.paths["dataDir"]), "configPath": str(self.paths["configFile"]),
+                            "executorScript": str(dispatch), "version": self.version,
+                            "runtime": {"ok": True, "message": "runtime object ready (no daemon)"}}}
+
+
+def _now_iso() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _selector_args(selector: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in selector.items():
+        if value is None:
+            continue
+        if key == "class_":
+            out["class"] = value
+        elif key == "title_regex":
+            out["titleRegex"] = value
+        elif key == "visible_only":
+            out["visibleOnly"] = value
+        elif key in ("selector", "window", "match"):
+            out[key] = value
+        elif key in ("hwnd", "process", "class", "title", "titleRegex", "index", "targetHwnd"):
+            out[key] = value
+        else:
+            # Unknown keyword: pass it through so handlers can reject or use it.
+            out[key] = value
+    return out
+
+
+class WindowsAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def list(self, visible_only: bool = False) -> dict[str, Any]:
+        return self._rt.call("window.list", {"visibleOnly": visible_only})
+
+    def info(self, **selector: Any) -> dict[str, Any]:
+        return self._rt.call("window.info", _selector_args(selector))
+
+    def activate(self, **selector: Any) -> dict[str, Any]:
+        return self._rt.call("window.activate", _selector_args(selector))
+
+    def close(self, force: bool = False, **selector: Any) -> dict[str, Any]:
+        return self._rt.call("window.close", {**_selector_args(selector), "force": force})
+
+    def show(self, state: str, **selector: Any) -> dict[str, Any]:
+        return self._rt.call("window.show", {**_selector_args(selector), "state": state})
+
+    def move(self, x: float, y: float, width: float, height: float, **selector: Any) -> dict[str, Any]:
+        return self._rt.call("window.move", {**_selector_args(selector), "x": x, "y": y,
+                                             "width": width, "height": height})
+
+    def tree(self, depth: int | None = None, max_nodes: int | None = None, **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        if depth is not None:
+            args["depth"] = depth
+        if max_nodes is not None:
+            args["maxNodes"] = max_nodes
+        return self._rt.call("window.tree", args)
+
+    def wait(self, **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        if "title_regex" in selector:
+            args["titleRegex"] = selector["title_regex"]
+        return self._rt.call("wait.for", {"for": "window", **args})
+
+
+class ProcessAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def list(self, name: str | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if name is not None:
+            args["name"] = name
+        return self._rt.call("process.list", args)
+
+    def start(self, path: str, args: str | list[str] | None = None, cwd: str | None = None,
+              shell: bool | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {"path": path}
+        if args is not None:
+            payload["args"] = args
+        if cwd is not None:
+            payload["cwd"] = cwd
+        if shell is not None:
+            payload["shell"] = shell
+        return self._rt.call("process.start", payload)
+
+    def kill(self, pid: int | None = None, name: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if pid is not None:
+            payload["pid"] = pid
+        if name is not None:
+            payload["name"] = name
+        return self._rt.call("process.kill", payload)
+
+
+class ScreenAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def shot(self, window: Any = None, rect: Any = None, monitor: int | None = None,
+             output: str | None = None, **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        if window is not None:
+            args["window"] = window
+        if rect is not None:
+            args["rect"] = rect
+        if monitor is not None:
+            args["monitor"] = monitor
+        if output is not None:
+            args["output"] = output
+        return self._rt.call("screen.shot", args)
+
+    def info(self) -> Any:
+        return self._rt.call("screen.info", {})
+
+
+class CursorAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def position(self) -> Any:
+        return self._rt.call("cursor.position", {})
+
+
+class InputAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def click(self, x: float | None = None, y: float | None = None, button: str = "left",
+              double: bool = False, mods: Any = None, window: Any = None, target: Any = None,
+              **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        if x is not None:
+            args["x"] = x
+        if y is not None:
+            args["y"] = y
+        if button != "left":
+            args["button"] = button
+        if double:
+            args["double"] = True
+        if mods is not None:
+            args["mods"] = mods
+        if window is not None:
+            args["window"] = window
+        if target is not None:
+            args["target"] = target
+        return self._rt.call("input.click", args)
+
+    def move(self, x: float, y: float, duration_ms: int | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"x": x, "y": y}
+        if duration_ms is not None:
+            args["durationMs"] = duration_ms
+        return self._rt.call("input.move", args)
+
+    def drag(self, from_: Any = None, to: Any = None, duration_ms: int | None = None,
+             steps: int | None = None, button: str | None = None, mods: Any = None,
+             **kwargs: Any) -> Any:
+        from_pt = from_ if from_ is not None else kwargs.pop("from", None)
+        if to is None:
+            to = kwargs.pop("to", None)
+        args: dict[str, Any] = {"from": from_pt, "to": to}
+        if duration_ms is not None:
+            args["durationMs"] = duration_ms
+        if steps is not None:
+            args["steps"] = steps
+        if button is not None:
+            args["button"] = button
+        if mods is not None:
+            args["mods"] = mods
+        return self._rt.call("input.drag", args)
+
+    def key(self, keys: str | list[str], **selector: Any) -> dict[str, Any]:
+        return self._rt.call("input.key", {**_selector_args(selector), "keys": keys})
+
+    def type(self, text: str, delay_ms: int | None = None, **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        args["text"] = text
+        if delay_ms is not None:
+            args["delayMs"] = delay_ms
+        return self._rt.call("input.type", args)
+
+    def set_text(self, text: str, window: Any = None, control_id: int | None = None,
+                 control_class: str | None = None, control_text: str | None = None,
+                 target: Any = None, **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        args["text"] = text
+        if window is not None:
+            args["window"] = window
+        if control_id is not None:
+            args["controlId"] = control_id
+        if control_class is not None:
+            args["class"] = control_class
+        if control_text is not None:
+            args["controlText"] = control_text
+        if target is not None:
+            args["target"] = target
+        return self._rt.call("input.settext", args)
+
+
+class ClipboardAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def get(self) -> dict[str, Any]:
+        return self._rt.call("clipboard.get", {})
+
+    def set(self, text: str) -> dict[str, Any]:
+        return self._rt.call("clipboard.set", {"text": text})
+
+
+class WaitAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def for_(self, for_: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        kind = for_ or kwargs.pop("kind", None)
+        args: dict[str, Any] = {}
+        if kind is not None:
+            args["for"] = kind
+        for key, value in kwargs.items():
+            if value is None:
+                continue
+            mapping = {
+                "timeout_ms": "timeoutMs", "interval_ms": "intervalMs",
+                "title_regex": "titleRegex", "class_": "class",
+            }
+            args[mapping.get(key, key)] = value
+        return self._rt.call("wait.for", args)
+
+
+class ImageAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def info(self, image: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if image is not None:
+            args["image"] = str(image)
+        for key in ("image", "path"):
+            if key in kwargs:
+                args[key] = kwargs[key]
+        return self._rt.call("image.info", args)
+
+    def sample(self, image: str | None = None, *, mode: str | None = None, x: float | None = None,
+               y: float | None = None, rect: Any = None, **kwargs: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if image is not None:
+            args["image"] = str(image)
+        args.update(kwargs)
+        if mode is not None:
+            args["mode"] = mode
+        if x is not None:
+            args["x"] = x
+        if y is not None:
+            args["y"] = y
+        if rect is not None:
+            args["rect"] = rect
+        return self._rt.call("image.color.sample", args)
+
+    def find(self, image: str | None = None, color: Any = None, *, tolerance: float | None = None,
+             rect: Any = None, occurrence: int | None = None, origin: Any = None,
+             max_components: int | None = None, **kwargs: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if image is not None:
+            args["image"] = str(image)
+        if color is not None:
+            args["color"] = color
+        args.update(kwargs)
+        if tolerance is not None:
+            args["tolerance"] = tolerance
+        if rect is not None:
+            args["rect"] = rect
+        if occurrence is not None:
+            args["occurrence"] = occurrence
+        if origin is not None:
+            args["origin"] = origin
+        if max_components is not None:
+            args["maxComponents"] = max_components
+        return self._rt.call("image.color.find", args)
+
+
+class OcrAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    @staticmethod
+    def _capture_args(kwargs: dict[str, Any]) -> dict[str, Any]:
+        out = _selector_args(kwargs)
+        return out
+
+    def read(self, image: str | None = None, *, lang: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if image is not None:
+            args["image"] = str(image)
+        args.update(self._capture_args(kwargs))
+        if lang is not None:
+            args["lang"] = lang
+        return self._rt.call("ocr.read", args)
+
+    def find(self, text: str | None = None, *, pattern: str | None = None, image: str | None = None,
+             lang: str | None = None, occurrence: int | None = None, regex: bool = False,
+             case_sensitive: bool = False, origin: Any = None, **kwargs: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if image is not None:
+            args["image"] = str(image)
+        args.update(self._capture_args(kwargs))
+        if text is not None:
+            args["text"] = text
+        if pattern is not None:
+            args["pattern"] = pattern
+        if lang is not None:
+            args["lang"] = lang
+        if occurrence is not None:
+            args["occurrence"] = occurrence
+        if regex:
+            args["regex"] = True
+        if case_sensitive:
+            args["caseSensitive"] = True
+        if origin is not None:
+            args["origin"] = origin
+        return self._rt.call("ocr.find", args)
+
+
+class ConfigAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def get(self) -> dict[str, Any]:
+        return self._rt.call("config.get", {})
+
+    def set(self, patch: dict[str, Any] | None = None, *, key: str | None = None,
+            value: Any = None, **kwargs: Any) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if patch is not None:
+            args["patch"] = patch
+        elif key is not None:
+            args["key"] = key
+            args["value"] = value
+        elif kwargs:
+            args["patch"] = kwargs
+        else:
+            raise AfError("USAGE_ERROR", "config.set requires patch or key/value")
+        return self._rt.call("config.set", args)
+
+    update = set
+
+    def allow_l2(self, *entries: str) -> dict[str, Any]:
+        """Append executable/URI patterns to the human-managed L2 allowlist."""
+        current = self.get()
+        allowlist = list((current.get("permissions") or {}).get("l2Allowlist") or [])
+        for entry in entries:
+            if isinstance(entry, str) and entry.strip() and entry.strip() not in allowlist:
+                allowlist.append(entry.strip())
+        return self.set({"permissions": {"l2Allowlist": allowlist}})
+
+
+class FlowAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def list(self, status: str | None = None, tags: list[str] | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {}
+        if status is not None:
+            args["status"] = status
+        if tags is not None:
+            args["tags"] = tags
+        return self._rt.call("flow.list", args)
+
+    def show(self, flow_id: str) -> dict[str, Any]:
+        return self._rt.call("flow.show", {"id": flow_id})
+
+    def validate(self, target: str) -> dict[str, Any]:
+        return self._rt.call("flow.validate", {"path": target})
+
+    def save(self, path: str | Path, *, force: bool = False, draft: bool = False) -> dict[str, Any]:
+        return self._rt.call("flow.save", {"dir": str(path), "force": force, "draft": draft})
+
+    def import_pack(self, file: str | Path, *, force: bool = False) -> dict[str, Any]:
+        return self._rt.call("flow.import", {"file": str(file), "force": force})
+
+    def export(self, flow_id: str, output: str | Path | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"id": flow_id}
+        if output is not None:
+            args["output"] = str(output)
+        return self._rt.call("flow.export", args)
+
+    def delete(self, flow_id: str) -> dict[str, Any]:
+        return self._rt.call("flow.delete", {"id": flow_id})
+
+    def run(self, flow_id: str, inputs: dict[str, Any] | None = None, *, dry_run: bool = False,
+            **input_values: Any) -> dict[str, Any]:
+        merged: dict[str, Any] = {}
+        if inputs is not None:
+            if not isinstance(inputs, dict):
+                raise AfError("FLOW_INVALID", "inputs must be a dict")
+            merged.update(inputs)
+        merged.update(input_values)
+        return self._rt.call("flow.run", {"id": flow_id, "inputs": merged, "dryRun": dry_run})
+
+    def dry_run(self, flow_id: str, inputs: dict[str, Any] | None = None, **input_values: Any) -> dict[str, Any]:
+        return self.run(flow_id, inputs, dry_run=True, **input_values)
+
+
+class TracesAPI:
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def recent(self, limit: int = 20) -> dict[str, Any]:
+        return self._rt.call("trace.list", {"limit": limit})
+
+    def show(self, trace_id: str) -> dict[str, Any]:
+        return self._rt.call("trace.show", {"traceId": trace_id})
+
+    def export(self, trace_id: str, output: str | Path | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"traceId": trace_id}
+        if output is not None:
+            args["output"] = str(output)
+        return self._rt.call("trace.export", args)

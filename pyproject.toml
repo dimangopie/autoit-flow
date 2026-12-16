@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autoit-flow"
+version = "0.2.0"
+description = "Python API library for structured Windows desktop automation with AutoIt"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "Pillow>=9",
+  "PyYAML>=6",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+autoit_flow = ["au3/**/*.au3", "resources/**/*"]

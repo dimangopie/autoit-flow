@@ -1,0 +1,863 @@
+"""Core and vision command handlers registered on a Runtime object."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import math
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from .config import ensure_data_dirs, update_config
+from .errors import AfError
+from .image import find_color, load_image, parse_origin, sample_color
+from .ocr import find_ocr_matches, read_image_text
+from .permissions import (
+    process_kill_candidates,
+    process_start_candidates,
+    require_l2,
+    wildcard_match,
+)
+from .selector import filter_windows, list_windows, resolve_window, selector_from_args
+
+
+def _opt_string(value: Any, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise AfError("USAGE_ERROR", f"{name} must be a string")
+    return value
+
+
+def _req_string(args: dict[str, Any], key: str, hint: str | None = None) -> str:
+    value = args.get(key)
+    if not isinstance(value, str) or not value:
+        raise AfError("USAGE_ERROR", f'Missing required argument "{key}"', hint=hint)
+    return value
+
+
+def _opt_number(value: Any, name: str) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        n = float(value)
+    except (TypeError, ValueError) as exc:
+        raise AfError("USAGE_ERROR", f"{name} must be a number, got: {value}") from exc
+    if not math.isfinite(n):
+        raise AfError("USAGE_ERROR", f"{name} must be a finite number, got: {value}")
+    return n
+
+
+def _req_number(args: dict[str, Any], key: str, hint: str | None = None) -> float:
+    n = _opt_number(args.get(key), key)
+    if n is None:
+        raise AfError("USAGE_ERROR", f'Missing required argument "{key}"', hint=hint)
+    return n
+
+
+def _opt_bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if value in ("true", "1", 1):
+        return True
+    if value in ("false", "0", 0):
+        return False
+    return bool(value)
+
+
+def _parse_mods(value: Any) -> list[str] | None:
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        return [str(x) for x in value]
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.split(",") if p.strip()]
+        return parts or None
+    raise AfError("USAGE_ERROR", "mods must be an array of strings or a comma-separated string")
+
+
+def _parse_point(value: Any, name: str) -> dict[str, float]:
+    if isinstance(value, dict):
+        x = _opt_number(value.get("x"), f"{name}.x")
+        y = _opt_number(value.get("y"), f"{name}.y")
+        if x is None or y is None:
+            raise AfError("USAGE_ERROR", f"{name} requires numeric x and y")
+        return {"x": x, "y": y}
+    if isinstance(value, str):
+        try:
+            parts = [float(p.strip()) for p in value.split(",")]
+        except ValueError:
+            parts = []
+        if len(parts) == 2 and all(math.isfinite(v) for v in parts):
+            return {"x": parts[0], "y": parts[1]}
+    raise AfError("USAGE_ERROR", f'{name} must be {{x,y}} or "x,y"')
+
+
+def _parse_rect(value: Any) -> dict[str, float]:
+    if isinstance(value, dict):
+        x = _opt_number(value.get("x"), "rect.x")
+        y = _opt_number(value.get("y"), "rect.y")
+        width = _opt_number(value.get("width"), "rect.width")
+        height = _opt_number(value.get("height"), "rect.height")
+        if None in (x, y, width, height):
+            raise AfError("USAGE_ERROR", "rect requires x, y, width, height")
+        if width < 0 or height < 0:
+            raise AfError("USAGE_ERROR", "rect width/height must be >= 0")
+        return {"x": x, "y": y, "width": width, "height": height}
+    if isinstance(value, str):
+        try:
+            parts = [float(p.strip()) for p in value.split(",")]
+        except ValueError:
+            parts = []
+        if len(parts) == 4 and all(math.isfinite(v) for v in parts):
+            return {"x": parts[0], "y": parts[1], "width": parts[2], "height": parts[3]}
+    raise AfError("USAGE_ERROR", 'rect must be {x,y,width,height} or "x,y,w,h"')
+
+
+def _resolve_output_path(runtime, output: Any, fallback_name: str) -> Path:
+    if isinstance(output, str) and output:
+        p = Path(output).expanduser()
+        return p.resolve() if p.is_absolute() else (runtime.data_dir / p).resolve()
+    return runtime.paths["screenshotsDir"] / fallback_name
+
+
+def _resolve_image_path(runtime, value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise AfError("USAGE_ERROR", "image path is required",
+                      hint="Pass image=<path> (for example the path from Runtime.screen.shot()).")
+    p = Path(value).expanduser()
+    if p.is_absolute():
+        return str(p)
+    cwd_path = (Path.cwd() / p).resolve()
+    if cwd_path.exists():
+        return str(cwd_path)
+    return str((runtime.data_dir / p).resolve())
+
+
+def _activate_if_requested(ctx, args: dict[str, Any]) -> dict[str, Any] | None:
+    sel = selector_from_args(args, ["window", "selector", "match"])
+    if not sel:
+        return None
+    window = resolve_window(ctx, args, ["window", "selector", "match"])
+    ctx.exec("window.activate", {"hwnd": window["hwnd"]})
+    return window
+
+
+# ---------------------------------------------------------------------------
+# system / config
+# ---------------------------------------------------------------------------
+
+def system_ping(_args: dict[str, Any], ctx) -> dict[str, Any]:
+    return {"pong": True, "version": ctx.runtime.version, "python": ctx.runtime.python_version,
+            "startedAt": ctx.runtime.started_at}
+
+
+def system_doctor(_args: dict[str, Any], ctx) -> dict[str, Any]:
+    return ctx.runtime._doctor_report()
+
+
+def config_get(_args: dict[str, Any], ctx) -> dict[str, Any]:
+    return ctx.config()
+
+
+def config_set(args: dict[str, Any], ctx) -> dict[str, Any]:
+    if isinstance(args.get("patch"), dict):
+        patch = args["patch"]
+    elif isinstance(args.get("key"), str) and args["key"]:
+        parts = [p for p in args["key"].split(".") if p]
+        if not parts:
+            raise AfError("USAGE_ERROR", "Config key must not be empty")
+        patch = {}
+        cur = patch
+        for part in parts[:-1]:
+            nxt: dict[str, Any] = {}
+            cur[part] = nxt
+            cur = nxt
+        cur[parts[-1]] = args.get("value")
+    elif args and "key" not in args and "patch" not in args:
+        patch = args
+    else:
+        raise AfError("USAGE_ERROR", "config.set requires patch or key/value")
+    return update_config(ctx.runtime.data_dir, patch)
+
+
+# ---------------------------------------------------------------------------
+# windows
+# ---------------------------------------------------------------------------
+
+def window_list(args: dict[str, Any], ctx) -> dict[str, Any]:
+    visible_only = _opt_bool(args.get("visibleOnly")) or False
+    data = ctx.exec("window.list", {"visibleOnly": visible_only})
+    return {"windows": list(data.get("windows") or []) if isinstance(data, dict) else []}
+
+
+def window_info(args: dict[str, Any], ctx) -> dict[str, Any]:
+    return resolve_window(ctx, args)
+
+
+def window_activate(args: dict[str, Any], ctx) -> dict[str, Any]:
+    window = resolve_window(ctx, args)
+    ctx.exec("window.activate", {"hwnd": window["hwnd"]})
+    return {"hwnd": window["hwnd"], "window": window}
+
+
+def window_close(args: dict[str, Any], ctx) -> dict[str, Any]:
+    window = resolve_window(ctx, args)
+    force = _opt_bool(args.get("force")) or False
+    data = ctx.exec("window.close", {"hwnd": window["hwnd"], "force": force})
+    closed = data.get("closed", True) if isinstance(data, dict) else True
+    return {"hwnd": window["hwnd"], "closed": closed, "window": window}
+
+
+def window_show(args: dict[str, Any], ctx) -> dict[str, Any]:
+    state = str(args.get("state") or "").lower()
+    if state not in ("maximize", "minimize", "restore"):
+        raise AfError("USAGE_ERROR", f'window.show requires state: maximize | minimize | restore (got "{state or "none"}")')
+    window = resolve_window(ctx, args)
+    ctx.exec("window.show", {"hwnd": window["hwnd"], "state": state})
+    return {"hwnd": window["hwnd"], "state": state, "window": window}
+
+
+def window_move(args: dict[str, Any], ctx) -> dict[str, Any]:
+    x = _req_number(args, "x")
+    y = _req_number(args, "y")
+    width = _req_number(args, "width")
+    height = _req_number(args, "height")
+    window = resolve_window(ctx, args)
+    ctx.exec("window.move", {"hwnd": window["hwnd"], "x": x, "y": y, "width": width, "height": height})
+    return {"hwnd": window["hwnd"], "x": x, "y": y, "width": width, "height": height, "window": window}
+
+
+def window_tree(args: dict[str, Any], ctx) -> dict[str, Any]:
+    window = resolve_window(ctx, args)
+    params: dict[str, Any] = {"hwnd": window["hwnd"]}
+    depth = _opt_number(args.get("depth"), "depth")
+    max_nodes = _opt_number(args.get("maxNodes"), "maxNodes")
+    if depth is not None:
+        params["depth"] = depth
+    if max_nodes is not None:
+        params["maxNodes"] = max_nodes
+    data = ctx.exec("window.tree", params)
+    controls = list(data.get("controls") or []) if isinstance(data, dict) else []
+    return {"hwnd": window["hwnd"], "window": window, "controls": controls}
+
+
+# ---------------------------------------------------------------------------
+# processes
+# ---------------------------------------------------------------------------
+
+def process_list(args: dict[str, Any], ctx) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    name = _opt_string(args.get("name"), "name")
+    if name:
+        params["name"] = name
+    data = ctx.exec("process.list", params)
+    return {"processes": list(data.get("processes") or []) if isinstance(data, dict) else []}
+
+
+def process_start(args: dict[str, Any], ctx) -> dict[str, Any]:
+    target = _req_string(args, "path", hint="Pass path=<executable or URI>.")
+    cfg = ctx.config()
+    require_l2(ctx, cfg, "process.start", target, process_start_candidates(target))
+    params: dict[str, Any] = {"path": target}
+    if args.get("args") is not None:
+        if isinstance(args["args"], (str, list, tuple)):
+            params["args"] = args["args"]
+        else:
+            raise AfError("USAGE_ERROR", "args must be a string or an array of strings")
+    if isinstance(args.get("cwd"), str):
+        params["cwd"] = args["cwd"]
+    shell = _opt_bool(args.get("shell"))
+    if shell is not None:
+        params["shell"] = shell
+    data = ctx.exec("process.start", params)
+    return {"pid": data.get("pid") if isinstance(data, dict) else None, "path": target}
+
+
+def process_kill(args: dict[str, Any], ctx) -> dict[str, Any]:
+    cfg = ctx.config()
+    pid = _opt_number(args.get("pid"), "pid")
+    name = _opt_string(args.get("name"), "name")
+    if pid is None and not name:
+        raise AfError("USAGE_ERROR", "process.kill requires pid or name")
+    if pid is not None:
+        data = ctx.exec("process.list", {})
+        found = next((p for p in (data.get("processes") or []) if int(p.get("pid", -1)) == int(pid)), None) \
+            if isinstance(data, dict) else None
+        if not found:
+            raise AfError("TARGET_NOT_FOUND", f"No process with pid {pid}",
+                          hint="Use Runtime.process.list() to see running processes.", details={"pid": pid})
+        proc_name = found.get("name", "")
+        require_l2(ctx, cfg, "process.kill", proc_name, process_kill_candidates(proc_name), details={"pid": int(pid)})
+        res = ctx.exec("process.kill", {"pid": int(pid)})
+        killed = res.get("killed") if isinstance(res, dict) else 0
+        return {"pid": int(pid), "name": proc_name, "killed": killed or 0}
+    require_l2(ctx, cfg, "process.kill", name, process_kill_candidates(name))
+    res = ctx.exec("process.kill", {"name": name})
+    killed = res.get("killed") if isinstance(res, dict) else 0
+    return {"name": name, "killed": killed or 0}
+
+
+# ---------------------------------------------------------------------------
+# screen / cursor / input / clipboard
+# ---------------------------------------------------------------------------
+
+def screen_shot(args: dict[str, Any], ctx) -> dict[str, Any]:
+    ensure_data_dirs(ctx.runtime.data_dir)
+    output = _resolve_output_path(ctx.runtime, args.get("output"), f"{ctx.trace_id}.png")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    params: dict[str, Any] = {"output": str(output)}
+    sel = selector_from_args(args, ["selector", "window"])
+    if sel:
+        window = resolve_window(ctx, args, ["selector", "window"])
+        params["hwnd"] = window["hwnd"]
+    if args.get("rect") is not None:
+        params["rect"] = _parse_rect(args["rect"])
+    monitor = _opt_number(args.get("monitor"), "monitor")
+    if monitor is not None:
+        params["monitor"] = monitor
+    data = ctx.exec("screen.capture", params)
+    if not isinstance(data, dict):
+        data = {}
+    return {**data, "path": data.get("path") or str(output)}
+
+
+def screen_info(_args: dict[str, Any], ctx) -> Any:
+    return ctx.exec("screen.info", {})
+
+
+def cursor_position(_args: dict[str, Any], ctx) -> Any:
+    return ctx.exec("cursor.position", {})
+
+
+def input_click(args: dict[str, Any], ctx) -> dict[str, Any]:
+    x = _opt_number(args.get("x"), "x")
+    y = _opt_number(args.get("y"), "y")
+    target = args.get("target")
+    if isinstance(target, dict):
+        x = _opt_number(target.get("x"), "target.x") if x is None else x
+        y = _opt_number(target.get("y"), "target.y") if y is None else y
+    if x is None or y is None:
+        raise AfError("USAGE_ERROR", "input.click requires x and y")
+    button = (_opt_string(args.get("button"), "button") or "left").lower()
+    if button not in ("left", "right", "middle"):
+        raise AfError("USAGE_ERROR", f'button must be left | right | middle (got "{button}")')
+    window = _activate_if_requested(ctx, args)
+    params: dict[str, Any] = {"x": x, "y": y, "button": button}
+    if _opt_bool(args.get("double")):
+        params["double"] = True
+    mods = _parse_mods(args.get("mods"))
+    if mods:
+        params["mods"] = mods
+    data = ctx.exec("input.click", params)
+    out = {"x": data.get("x", x) if isinstance(data, dict) else x,
+           "y": data.get("y", y) if isinstance(data, dict) else y, "button": button}
+    if params.get("double"):
+        out["double"] = True
+    if mods:
+        out["mods"] = mods
+    if window:
+        out["window"] = window
+    return out
+
+
+def input_move(args: dict[str, Any], ctx) -> dict[str, Any]:
+    x = _req_number(args, "x")
+    y = _req_number(args, "y")
+    params: dict[str, Any] = {"x": x, "y": y}
+    duration = _opt_number(args.get("durationMs"), "durationMs")
+    if duration is not None:
+        params["durationMs"] = duration
+    data = ctx.exec("input.move", params)
+    return {"x": data.get("x", x) if isinstance(data, dict) else x,
+            "y": data.get("y", y) if isinstance(data, dict) else y}
+
+
+def input_drag(args: dict[str, Any], ctx) -> Any:
+    if args.get("from") is None or args.get("to") is None:
+        raise AfError("USAGE_ERROR", 'input.drag requires "from" and "to" points')
+    from_pt = _parse_point(args["from"], "from")
+    to_pt = _parse_point(args["to"], "to")
+    params: dict[str, Any] = {"from": from_pt, "to": to_pt}
+    duration = _opt_number(args.get("durationMs"), "durationMs")
+    if duration is not None:
+        params["durationMs"] = duration
+    steps = _opt_number(args.get("steps"), "steps")
+    if steps is not None:
+        params["steps"] = steps
+    button = _opt_string(args.get("button"), "button")
+    if button:
+        if button not in ("left", "right"):
+            raise AfError("USAGE_ERROR", "drag button must be left | right")
+        params["button"] = button
+    mods = _parse_mods(args.get("mods"))
+    if mods:
+        params["mods"] = mods
+    data = ctx.exec("input.drag", params)
+    return data if data is not None else {"from": from_pt, "to": to_pt}
+
+
+def input_key(args: dict[str, Any], ctx) -> dict[str, Any]:
+    keys = args.get("keys")
+    if not ((isinstance(keys, str) and keys) or
+            (isinstance(keys, (list, tuple)) and keys and all(isinstance(k, str) for k in keys))):
+        raise AfError("USAGE_ERROR", 'input.key requires keys (e.g. "ctrl+s" or an array of strings)')
+    window = _activate_if_requested(ctx, args)
+    data = ctx.exec("input.key", {"keys": keys})
+    out: dict[str, Any] = {"ok": True}
+    if isinstance(data, dict):
+        out.update(data)
+    if window:
+        out["window"] = window
+    return out
+
+
+def input_type(args: dict[str, Any], ctx) -> dict[str, Any]:
+    if not isinstance(args.get("text"), str):
+        raise AfError("USAGE_ERROR", "input.type requires text")
+    params: dict[str, Any] = {"text": args["text"]}
+    delay = _opt_number(args.get("delayMs"), "delayMs")
+    if delay is not None:
+        params["delayMs"] = delay
+    window = _activate_if_requested(ctx, args)
+    data = ctx.exec("input.type", params)
+    out: dict[str, Any] = {"ok": True}
+    if isinstance(data, dict):
+        out.update(data)
+    if window:
+        out["window"] = window
+    return out
+
+
+def input_settext(args: dict[str, Any], ctx) -> dict[str, Any]:
+    target = args.get("target") if isinstance(args.get("target"), dict) else {}
+    text = args.get("text", target.get("value", target.get("text")))
+    if not isinstance(text, str):
+        raise AfError("USAGE_ERROR", "input.settext requires text")
+    combined: dict[str, Any] = {
+        "hwnd": args.get("hwnd", target.get("hwnd")),
+        "selector": args.get("selector"),
+        "window": args.get("window", target.get("window")),
+        "process": args.get("process", target.get("process")),
+        "title": args.get("title", target.get("title")),
+        "titleRegex": args.get("titleRegex", target.get("titleRegex")),
+        "index": args.get("index", target.get("index")),
+    }
+    control_id = _opt_number(args.get("controlId", target.get("controlId")), "controlId")
+    control_class = _opt_string(args.get("class", target.get("class")), "class")
+    control_text = _opt_string(args.get("controlText", target.get("controlText")), "controlText")
+    if control_id is None and control_class is None and control_text is None and "class" in args:
+        control_class = _opt_string(args.get("class"), "class")
+        control_id = None
+    has_control = control_id is not None or control_class is not None or control_text is not None
+    window = None
+    hwnd = None
+    if selector_from_args(combined, ["selector", "window"]):
+        window = resolve_window(ctx, combined, ["selector", "window"])
+        hwnd = window["hwnd"]
+    if has_control:
+        if hwnd is None:
+            raise AfError("USAGE_ERROR", "A control target requires a window (hwnd or selector)")
+        params: dict[str, Any] = {"hwnd": hwnd, "value": text}
+        if control_id is not None:
+            params["controlId"] = control_id
+        if control_class is not None:
+            params["class"] = control_class
+        if control_text is not None:
+            params["text"] = control_text
+        data = ctx.exec("control.settext", params)
+        out: dict[str, Any] = {"ok": True, "method": "control", "hwnd": hwnd}
+        if window:
+            out["window"] = window
+        if isinstance(data, dict):
+            out.update(data)
+        return out
+    ctx.exec("clipboard.set", {"text": text})
+    if hwnd is not None:
+        ctx.exec("window.activate", {"hwnd": hwnd})
+    ctx.exec("input.key", {"keys": "ctrl+v"})
+    out = {"ok": True, "method": "clipboard", "textLength": len(text)}
+    if hwnd is not None:
+        out["hwnd"] = hwnd
+    if window:
+        out["window"] = window
+    return out
+
+
+def clipboard_get(_args: dict[str, Any], ctx) -> dict[str, Any]:
+    data = ctx.exec("clipboard.get", {})
+    return {"text": data.get("text", "") if isinstance(data, dict) else ""}
+
+
+def clipboard_set(args: dict[str, Any], ctx) -> dict[str, Any]:
+    if not isinstance(args.get("text"), str):
+        raise AfError("USAGE_ERROR", "clipboard.set requires text")
+    ctx.exec("clipboard.set", {"text": args["text"]})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# wait / observe
+# ---------------------------------------------------------------------------
+
+def _process_name_matches(actual: str | None, wanted: str) -> bool:
+    a = (actual or "").lower()
+    w = wanted.lower()
+    if wildcard_match(w, a):
+        return True
+    strip = lambda s: s[:-4] if s.endswith(".exe") else s
+    return strip(a) == strip(w)
+
+
+def wait_for(args: dict[str, Any], ctx) -> dict[str, Any]:
+    kind = str(args.get("for") or args.get("kind") or "").lower()
+    if kind not in ("window", "process", "process-exit", "file", "file-exists"):
+        raise AfError("USAGE_ERROR", f'wait.for requires for="window | process | process-exit | file" (got "{kind or "none"}")')
+    cfg = ctx.config()
+    timeout_ms = _opt_number(args.get("timeoutMs", args.get("timeout")), "timeoutMs")
+    if timeout_ms is None:
+        timeout_ms = cfg["defaultTimeoutMs"]
+    interval_ms = max(25.0, _opt_number(args.get("intervalMs", args.get("interval")), "intervalMs") or 200)
+    started = time.monotonic()
+    deadline = started + timeout_ms / 1000.0
+    selector = None
+    wanted_name = None
+    wanted_pid = None
+    wanted_path = None
+    if kind == "window":
+        selector = selector_from_args({
+            "match": args.get("match"), "selector": args.get("selector"), "hwnd": args.get("hwnd"),
+            "process": args.get("process"), "class": args.get("class"), "title": args.get("title"),
+            "titleRegex": args.get("titleRegex"), "index": args.get("index"),
+        }, ["match", "selector"])
+        if not selector:
+            raise AfError("USAGE_ERROR", "wait.for window requires a selector")
+        if selector.get("titleRegex") is not None:
+            try:
+                re.compile(selector["titleRegex"], re.IGNORECASE)
+            except re.error as exc:
+                raise AfError("USAGE_ERROR", f"Invalid title regex: {selector['titleRegex']}", hint=str(exc)) from exc
+    elif kind in ("process", "process-exit"):
+        wanted_name = _opt_string(args.get("name"), "name")
+        wanted_pid = _opt_number(args.get("pid"), "pid")
+        if not wanted_name and wanted_pid is None:
+            raise AfError("USAGE_ERROR", f"wait.for {kind} requires name or pid")
+    else:
+        wanted_path = _opt_string(args.get("path"), "path")
+        if not wanted_path:
+            raise AfError("USAGE_ERROR", "wait.for file requires path")
+
+    def condition_summary() -> dict[str, Any]:
+        if kind == "window":
+            return {"selector": selector}
+        if kind in ("file", "file-exists"):
+            return {"path": wanted_path}
+        return {"name": wanted_name, "pid": wanted_pid}
+
+    def check():
+        if kind == "window":
+            windows = list_windows(ctx, True)
+            matches = filter_windows(windows, selector or {})
+            if selector and selector.get("index") is None and len(matches) > 1:
+                primary = [w for w in matches if w.get("visible") is not False and not w.get("minimized")
+                           and (w.get("width") or 0) > 0 and (w.get("height") or 0) > 0]
+                if primary:
+                    matches = primary
+            index = selector.get("index", 0) if selector else 0
+            if len(matches) > index:
+                w = matches[index]
+                return {"found": True, "hwnd": w.get("hwnd"), "window": w}
+            return None
+        if kind in ("file", "file-exists"):
+            return {"found": True, "path": wanted_path} if wanted_path and Path(wanted_path).exists() else None
+        params: dict[str, Any] = {}
+        if wanted_name:
+            params["name"] = wanted_name
+        data = ctx.exec("process.list", params)
+        procs = list(data.get("processes") or []) if isinstance(data, dict) else []
+        if wanted_pid is not None:
+            procs = [p for p in procs if int(p.get("pid", -1)) == int(wanted_pid)]
+        if wanted_name:
+            procs = [p for p in procs if _process_name_matches(p.get("name"), wanted_name)]
+        running = len(procs) > 0
+        if kind == "process" and running:
+            return {"found": True, "processes": procs}
+        if kind == "process-exit" and not running:
+            return {"exited": True, "name": wanted_name, "pid": wanted_pid, "processes": []}
+        return None
+
+    while True:
+        if ctx.stopped:
+            raise AfError("STOPPED", "Operation stopped while waiting",
+                          details={"for": kind, "elapsedMs": int((time.monotonic() - started) * 1000), **condition_summary()})
+        result = check()
+        if result is not None:
+            elapsed = int((time.monotonic() - started) * 1000)
+            return {**result, "elapsedMs": elapsed}
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        ctx.wait(min(interval_ms / 1000.0, remaining))
+    elapsed = int((time.monotonic() - started) * 1000)
+    raise AfError("TIMEOUT", f"Timed out after {elapsed}ms waiting for {kind}",
+                  hint="Increase timeoutMs, or check the target condition.",
+                  details={"for": kind, "elapsedMs": elapsed, "timeoutMs": timeout_ms, **condition_summary()})
+
+
+def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
+    snapshot: dict[str, Any] = {"capturedAt": _dt.datetime.now(_dt.timezone.utc).isoformat().replace("+00:00", "Z")}
+    sel = selector_from_args(args, ["selector", "window"])
+    window = None
+    if sel:
+        window = resolve_window(ctx, args, ["selector", "window"])
+    else:
+        try:
+            windows = list_windows(ctx, True)
+            window = next((w for w in windows if w.get("active") is True), None)
+        except Exception as exc:
+            ctx.warn(f"Could not determine active window: {exc}")
+    if window:
+        snapshot["window"] = window
+    if _opt_bool(args.get("withTree")):
+        if not window:
+            ctx.warn("withTree requested but no target window was resolved; controls omitted.")
+        else:
+            params: dict[str, Any] = {"hwnd": window["hwnd"]}
+            depth = _opt_number(args.get("depth"), "depth")
+            max_nodes = _opt_number(args.get("maxNodes"), "maxNodes")
+            if depth is not None:
+                params["depth"] = depth
+            if max_nodes is not None:
+                params["maxNodes"] = max_nodes
+            try:
+                data = ctx.exec("window.tree", params)
+                snapshot["controls"] = list(data.get("controls") or []) if isinstance(data, dict) else []
+            except Exception as exc:
+                ctx.warn(f"window.tree failed: {exc}")
+    want_screenshot = bool(_opt_bool(args.get("withScreenshot")) or _opt_bool(args.get("screen")) or _opt_bool(args.get("screenshot")))
+    if want_screenshot:
+        output = _resolve_output_path(ctx.runtime, args.get("output", args.get("screenshotOutput")), f"{ctx.trace_id}.png")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        params: dict[str, Any] = {"output": str(output)}
+        if window:
+            params["hwnd"] = window["hwnd"]
+        shot = ctx.exec("screen.capture", params)
+        if not isinstance(shot, dict):
+            shot = {}
+        snapshot["screenshot"] = {**shot, "path": shot.get("path") or str(output)}
+    if _opt_bool(args.get("withUia")):
+        ctx.warn("UIA observation is not implemented in this build; uia field omitted.")
+    if _opt_bool(args.get("withOcr")):
+        ctx.warn("OCR observation snapshot is not implemented; call Runtime.ocr.read()/find() instead.")
+    if _opt_bool(args.get("withDetect")) or args.get("detectDesc"):
+        ctx.warn("YOLO detection is not available in this build; elements field omitted.")
+    tpl = args.get("withTemplates")
+    if (isinstance(tpl, str) and tpl) or (isinstance(tpl, (list, tuple)) and tpl):
+        ctx.warn("Template matching is not available in this build; templates field omitted.")
+    return snapshot
+
+
+def _observe_unavailable(command: str, _args: dict[str, Any] | None = None, _ctx=None):
+    raise AfError("OBSERVE_UNAVAILABLE", f"{command} is not available: observation service not enabled/implemented",
+                  hint="Use Runtime.observe(), Runtime.image, or Runtime.ocr for current observation support.",
+                  details={"command": command})
+
+
+# ---------------------------------------------------------------------------
+# trace
+# ---------------------------------------------------------------------------
+
+def trace_list(args: dict[str, Any], ctx) -> dict[str, Any]:
+    limit = _opt_number(args.get("limit"), "limit") or 20
+    limit_int = min(500, max(1, int(limit)))
+    traces = ctx.runtime.trace_store.recent(limit_int)
+    return {"traces": traces, "count": len(traces), "limit": limit_int}
+
+
+def trace_show(args: dict[str, Any], ctx) -> dict[str, Any]:
+    trace_id = _req_string(args, "traceId", hint="Pass trace_id=<id>.")
+    entries = ctx.runtime.trace_store.find(trace_id)
+    if not entries:
+        raise AfError("TARGET_NOT_FOUND", f"Trace not found: {trace_id}",
+                      hint="Use Runtime.traces.recent() to see recent trace IDs.", details={"traceId": trace_id})
+    return {"traceId": trace_id, "count": len(entries), "entries": entries}
+
+
+def trace_export(args: dict[str, Any], ctx) -> dict[str, Any]:
+    trace_id = _req_string(args, "traceId")
+    output = _opt_string(args.get("output"), "output")
+    return ctx.runtime.trace_store.export(trace_id, output)
+
+
+# ---------------------------------------------------------------------------
+# vision
+# ---------------------------------------------------------------------------
+
+def _vision_origin(args: dict[str, Any]) -> dict[str, float] | None:
+    try:
+        return parse_origin(args.get("origin"))
+    except AfError as exc:
+        raise AfError("USAGE_ERROR", "origin must be {x,y}, [x,y], or 'x,y'") from exc
+
+
+def _capture_if_needed(args: dict[str, Any], ctx) -> tuple[str, dict[str, float] | None]:
+    given = args.get("image") or args.get("path")
+    if isinstance(given, str) and given:
+        return _resolve_image_path(ctx.runtime, given), None
+    output = _resolve_output_path(ctx.runtime, args.get("output"), f"{ctx.trace_id}.png")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    params: dict[str, Any] = {"output": str(output)}
+    selector_args = {k: args.get(k) for k in ("hwnd", "window", "selector", "process", "title", "titleRegex", "class", "index") if args.get(k) is not None}
+    if selector_args:
+        window = resolve_window(ctx, selector_args, ["window", "selector", "match"])
+        params["hwnd"] = window["hwnd"]
+    if args.get("rect") is not None:
+        params["rect"] = _parse_rect(args["rect"])
+    if args.get("monitor") is not None:
+        params["monitor"] = _opt_number(args.get("monitor"), "monitor")
+    shot = ctx.exec("screen.capture", params)
+    if not isinstance(shot, dict):
+        shot = {}
+    path = shot.get("path") or str(output)
+    origin = None
+    if "x" in shot and "y" in shot:
+        origin = {"x": float(shot["x"]), "y": float(shot["y"])}
+    return str(path), origin
+
+
+def image_info(args: dict[str, Any], ctx) -> dict[str, Any]:
+    img = load_image(_resolve_image_path(ctx.runtime, args.get("image") or args.get("path")))
+    return {"image": img.path, "width": img.width, "height": img.height}
+
+
+def image_color_sample(args: dict[str, Any], ctx) -> dict[str, Any]:
+    img = load_image(_resolve_image_path(ctx.runtime, args.get("image") or args.get("path")))
+    mode = args.get("mode") if isinstance(args.get("mode"), str) else None
+    if mode and mode.lower() not in ("point", "center", "average", "dominant"):
+        raise AfError("USAGE_ERROR", f'unknown sample mode "{mode}"',
+                      hint="Use point | center | average | dominant.")
+    return sample_color(img, x=_opt_number(args.get("x"), "x"), y=_opt_number(args.get("y"), "y"),
+                        mode=mode, rect=args.get("rect"))
+
+
+def image_color_find(args: dict[str, Any], ctx) -> dict[str, Any]:
+    img = load_image(_resolve_image_path(ctx.runtime, args.get("image") or args.get("path")))
+    color = args.get("color", args.get("hex"))
+    if color is None:
+        raise AfError("USAGE_ERROR", "color is required")
+    origin = _vision_origin(args)
+    res = find_color(img, color=color, tolerance=_opt_number(args.get("tolerance"), "tolerance"),
+                     rect=args.get("rect"), occurrence=_opt_number(args.get("occurrence"), "occurrence"),
+                     origin=origin, max_components=_opt_number(args.get("maxComponents"), "maxComponents"))
+    out: dict[str, Any] = dict(res)
+    if res.get("found"):
+        out["x"] = res.get("screenX", res.get("imageX"))
+        out["y"] = res.get("screenY", res.get("imageY"))
+    else:
+        for key in ("x", "y", "imageX", "imageY", "screenX", "screenY", "bbox", "screenBbox"):
+            out[key] = None
+    return out
+
+
+def ocr_read(args: dict[str, Any], ctx) -> dict[str, Any]:
+    image, origin = _capture_if_needed(args, ctx)
+    try:
+        result = read_image_text(image, args.get("lang"))
+    except AfError:
+        raise
+    out: dict[str, Any] = {"image": image}
+    if origin:
+        out["origin"] = origin
+    out.update({"lang": result["lang"], "width": result["width"], "height": result["height"],
+                "lines": result["lines"], "boxes": result["boxes"]})
+    return out
+
+
+def ocr_find(args: dict[str, Any], ctx) -> dict[str, Any]:
+    pattern = args.get("text") or args.get("pattern")
+    if not isinstance(pattern, str) or not pattern:
+        raise AfError("USAGE_ERROR", "text is required")
+    image, cap_origin = _capture_if_needed(args, ctx)
+    result = read_image_text(image, args.get("lang"))
+    origin = _vision_origin(args) or cap_origin
+    regex = bool(_opt_bool(args.get("regex")))
+    case_sensitive = bool(_opt_bool(args.get("caseSensitive")))
+    matches = find_ocr_matches(result, pattern, regex=regex, case_sensitive=case_sensitive,
+                               occurrence=1, max_results=200)
+    occurrence = max(1, int(_opt_number(args.get("occurrence"), "occurrence") or 1))
+    match = matches[occurrence - 1] if occurrence - 1 < len(matches) else None
+    base: dict[str, Any] = {"image": image}
+    if origin:
+        base["origin"] = origin
+    base.update({"found": match is not None, "occurrence": occurrence, "total": len(matches), "matches": matches})
+    if match:
+        base["imageX"] = match["centerX"]
+        base["imageY"] = match["centerY"]
+        base["bbox"] = {"x": match["x"], "y": match["y"], "width": match["width"], "height": match["height"]}
+        if origin:
+            base["screenX"] = origin["x"] + match["centerX"]
+            base["screenY"] = origin["y"] + match["centerY"]
+            base["screenBbox"] = {"x": origin["x"] + match["x"], "y": origin["y"] + match["y"],
+                                  "width": match["width"], "height": match["height"]}
+        base["x"] = base.get("screenX", base.get("imageX"))
+        base["y"] = base.get("screenY", base.get("imageY"))
+    else:
+        for key in ("imageX", "imageY", "screenX", "screenY", "bbox", "screenBbox", "x", "y"):
+            base[key] = None
+    return base
+
+
+def register_core_handlers(runtime) -> None:
+    handlers = {
+        "system.ping": system_ping,
+        "system.doctor": system_doctor,
+        "config.get": config_get,
+        "config.set": config_set,
+        "window.list": window_list,
+        "window.info": window_info,
+        "window.activate": window_activate,
+        "window.close": window_close,
+        "window.show": window_show,
+        "window.move": window_move,
+        "window.tree": window_tree,
+        "process.list": process_list,
+        "process.start": process_start,
+        "process.kill": process_kill,
+        "screen.shot": screen_shot,
+        "screen.info": screen_info,
+        "cursor.position": cursor_position,
+        "input.click": input_click,
+        "input.move": input_move,
+        "input.drag": input_drag,
+        "input.key": input_key,
+        "input.type": input_type,
+        "input.settext": input_settext,
+        "clipboard.get": clipboard_get,
+        "clipboard.set": clipboard_set,
+        "wait.for": wait_for,
+        "observe": observe,
+        "detect.all": lambda a, c: _observe_unavailable("detect.all", a, c),
+        "detect.desc": lambda a, c: _observe_unavailable("detect.desc", a, c),
+        "template.list": lambda a, c: _observe_unavailable("template.list", a, c),
+        "template.capture": lambda a, c: _observe_unavailable("template.capture", a, c),
+        "template.match": lambda a, c: _observe_unavailable("template.match", a, c),
+        "template.import": lambda a, c: _observe_unavailable("template.import", a, c),
+        "trace.list": trace_list,
+        "trace.show": trace_show,
+        "trace.export": trace_export,
+    }
+    runtime._handlers.update(handlers)
+
+
+def register_vision_handlers(runtime) -> None:
+    runtime._handlers.update({
+        "image.info": image_info,
+        "image.color.sample": image_color_sample,
+        "image.color.find": image_color_find,
+        "ocr.read": ocr_read,
+        "ocr.find": ocr_find,
+    })

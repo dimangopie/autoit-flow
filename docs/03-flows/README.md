@@ -13,26 +13,31 @@ examples/flows/<id>/
 
 `manifest.json` 的输入类型为 `string | number | boolean | json | path`。`flow.yaml` 的步骤字段：
 
-- `id`、`action`（任意 daemon 命令，如 `screen.shot`、`ocr.find`、`input.click`、`flow.call`）
+- `id`、`action`（任意已注册动作，如 `screen.shot`、`ocr.find`、`input.click`、`flow.call`）
 - `with`：动作参数，支持 `{{ inputs.x }}` 与 `{{ steps.<id>.<field> }}` 模板
-- `save`：把某一步 `data` 中的字段保存为别名，后续用 `steps.<id>.<alias>` 引用
+- `save`：把某一步返回数据中的字段保存为别名，后续用 `steps.<id>.<alias>` 引用
 - `when`：条件（例如 `when: "{{ steps.find.found }}"`）
 - `retry` / `expect` / `onError`
 
-## 2. 生命周期
+## 2. 生命周期（Python API）
 
-```powershell
-af flow validate examples/flows/region-text      # 校验 schema、模板、action
-af flow save examples/flows/region-text          # 保存到数据目录 <AF_HOME>/flows/<id>/
-af flow run region-text --input rect=0,0,2560,1600 --input text=开始 --dry-run
-af flow run region-text --input rect=0,0,2560,1600 --input text=开始
-af flow list
-af flow show region-text
-af flow export region-text -o region-text.flowpack
-af flow import region-text.flowpack
+```python
+from autoit_flow import Runtime
+
+with Runtime() as af:
+    print(af.flows.validate("examples/flows/region-text"))
+    print(af.flows.save("examples/flows/region-text", force=True))
+    print(af.flows.dry_run("region-text", {"rect": [0, 0, 2560, 1600], "text": "开始"}))
+    result = af.flows.run("region-text", {"rect": [0, 0, 2560, 1600], "text": "开始"})
+    print(result["outputs"])
+    print(af.flows.list())
+    print(af.flows.show("region-text"))
+    packed = af.flows.export("region-text", "region-text.flowpack")
+    af.flows.import_pack(packed["path"], force=True)
 ```
 
-`--dry-run` 只解析输入和模板，不会操作桌面。`af flow new` 可以从 trace 生成流程草稿。
+`dry_run` 只解析输入和模板，不会操作桌面。流程保存到数据目录 `<数据目录>/flows/<id>/`；
+`import_pack`/`export` 使用 `.flowpack`（zip）格式，并拒绝带路径穿越的包。
 
 ## 3. 复用：`flow.call`
 
@@ -60,7 +65,7 @@ steps:
 ```
 
 `flow.call` 的步骤数据是 `{ flowId, ok, steps, outputs?, durationMs }`，因此 `save: { hit: outputs }`
-后要读取 `steps.locate.hit.screenX` 等字段。不要把流程调用自身，避免循环。
+后要读取 `steps.locate.hit.x` 等字段。不要把流程调用自身，避免循环。
 
 ## 4. 随附流程示例
 

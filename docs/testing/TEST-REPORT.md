@@ -1,6 +1,7 @@
 # AutoIt Flow 场景测试报告
 
-日期：2026-12-16 · 环境：Windows，2560×1600 主屏，150% DPI，`af` daemon `127.0.0.1:4123`。
+日期：2026-12-16 · 环境：Windows，2560×1600 主屏，150% DPI。（本报告为改造成 Python API 库前的场景记录；
+表中的 `af` 命令等价于现在的 `Runtime` 调用，流程与观察原语语义保持一致。）
 
 测试目标：验证「观察（截图 / OCR / 颜色）→ 定位 → 动作 → 再观察」的管道式用法，
 以及 `flow.call` 复用和选区截图（`rect` + `origin`）在真实桌面软件中的可用性。
@@ -48,17 +49,16 @@
 
 ## 4. 自动化测试
 
+Python 化后的自动化测试（不依赖真实 AutoIt 的用例使用临时数据目录）：
+
 ```powershell
-npm run typecheck
-npm run build
-npx tsx tests/vision/smoke.mjs      # 8 passed
-node tests/core/smoke.mjs           # 19 passed, 1 skipped (interactive input skipped while Steam/game running)
-npx tsx tests/flow/unit.ts          # 26 passed
-node tests/flow/smoke.mjs           # 41 passed
-npx tsx tests/executor/smoke.mjs    # 19 passed
+$env:PYTHONPATH="src"
+python -m unittest discover -s tests/python -v   # 16 passed
 ```
 
-`tests/core/smoke.mjs` 中的 `ocr read` 断言已从“应返回 OBSERVE_UNAVAILABLE”改为“实时截屏 OCR 成功”。
+覆盖：流程模板/输入/校验/存储/执行、`flow.call` 复用与循环检测、配置与轨迹 API、
+合成 PNG 的图像信息/取色/连通域查找。真实桌面场景（网页、Photoshop、Steam 游戏）的验证结果保留在
+上文，后续可在交互式会话中用 Python Runtime 重跑。
 
 ## 结论与观察
 
