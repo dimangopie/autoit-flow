@@ -122,9 +122,9 @@ export function createExecutorClient(opts: ExecutorClientOptions): ExecutorClien
 
 - `system.ping` → `{ pong, version }`；`system.doctor` → 检查项；`system.stop` → `{ stopped: true }`（daemon 写入停止并退出）。
 - `config.get` → AfConfig；`config.set` args `{ patch: Partial<AfConfig> }` → 保存后返回新配置（合法性由 zod 校验）。
-- 窗口：`window.list`、`window.info`、`window.activate`、`window.close`、`window.show`、`window.move`、`window.tree`。args 支持 `{ hwnd?: number, selector?: WindowSelector }`；由 daemon 解析 selector（按 process/class/titleRegex/index 匹配窗口列表，0 个→TARGET_NOT_FOUND，多个→TARGET_NOT_UNIQUE）。
+- 窗口：`window.list`、`window.info`、`window.activate`、`window.close`、`window.show`、`window.move`、`window.tree`。args 支持 `{ hwnd?: number, selector?: WindowSelector }`；由 daemon 解析 selector（按 process/class/titleRegex/index 匹配窗口列表，0 个→TARGET_NOT_FOUND，多个→TARGET_NOT_UNIQUE）。未指定 `index` 且同一 selector 命中多个窗口时，若其中恰有一个可见、非最小化且尺寸非零的窗口（忽略 IME/helper 等隐藏窗口），自动选择它；否则报 TARGET_NOT_UNIQUE 并列出候选。
 - 进程：`process.list`、`process.start`、`process.kill`。L2：默认拒绝并返回 `NEEDS_APPROVAL`，除非在 `config.permissions.l2Allowlist`（进程名/exe 名/`steam://*` 等）中；错误 details 说明如何通过 `af config set permissions.l2Allowlist '[...]'` 或 Web 白名单授权。**本测试需要 Steam 启动游戏**：`steam://rungameid/1483870` 与 `steam.exe` 需可由用户配置白名单；测试子代理可自行配置 config 加白名单（这是用户明确授权的测试动作）。
-- 屏幕：`screen.shot` args `{ hwnd?, rect?, monitor?, output? }` → 保存到 `<dataDir>/screenshots/<traceId>.png`（或指定 output）并返回 ScreenshotResult。
+- 屏幕：`screen.shot` args `{ hwnd?, rect?, monitor?, output? }` → 保存到 `<dataDir>/screenshots/<traceId>.png`（或指定 output；CLI 会把相对路径按调用者当前目录解析为绝对路径）并返回 ScreenshotResult。监视器截图使用完整显示器矩形（含任务栏），不含 work-area 裁剪。
 - 输入：`input.click`（args 支持 `{x,y,...}` 或 `{ window?: selector, target?: {x,y} }`；MVP 以屏幕坐标 `x,y` 为准）、`input.move`、`input.drag`、`input.key`、`input.type`、`input.settext`（`{ target?: {hwnd, controlId?}, text }`，长文本走剪贴板）、`clipboard.get`、`clipboard.set`。
 - `wait.for` args：`{ "for": "window" | "process" | "file" | "process-exit", "match"?: {...}, "path"?: string, "name"?: string, "pid"?: number, "timeoutMs"?: number, "intervalMs"?: number }`。
   - window：`match` 为 WindowSelector；出现即成功。

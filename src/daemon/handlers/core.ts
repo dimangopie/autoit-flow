@@ -513,6 +513,7 @@ async function waitFor(args: Args, ctx: RequestContext): Promise<unknown> {
         hwnd: args.hwnd,
         process: args.process,
         class: args.class,
+        title: args.title,
         titleRegex: args.titleRegex,
         index: args.index,
       },
@@ -554,8 +555,15 @@ async function waitFor(args: Args, ctx: RequestContext): Promise<unknown> {
 
   const check = async (): Promise<{ matched: boolean; result?: unknown }> => {
     if (kind === 'window') {
-      const windows = await listWindows(ctx, false);
+      const windows = await listWindows(ctx, true);
       const matches = filterWindows(windows, selector as WindowSelector);
+      // Prefer visible, non-empty windows when there is no explicit --index, so
+      // hidden helper windows (e.g. the AutoIt executor itself) do not satisfy
+      // the wait prematurely.
+      if (selector?.index === undefined && matches.length > 1) {
+        const primary = matches.filter((w) => w.visible !== false && !w.minimized && (w.width ?? 0) > 0 && (w.height ?? 0) > 0);
+        if (primary.length > 0) matches.splice(0, matches.length, ...primary);
+      }
       const index = selector?.index ?? 0;
       if (matches.length > index) {
         const w = matches[index];

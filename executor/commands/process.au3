@@ -11,6 +11,7 @@ Func _CmdProcessList($p)
 	For $i = 1 To $aList[0][0]
 		Local $sName = $aList[$i][0]
 		Local $iPid = $aList[$i][1]
+		If $iPid = @AutoItPID Then ContinueLoop
 		If $sNeedle <> "" And Not _ProcNameMatches($sName, $sNeedle) Then ContinueLoop
 		Local $d = _NewDict()
 		$d.Item("pid") = $iPid

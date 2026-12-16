@@ -240,6 +240,12 @@ export async function resolveWindow(ctx: RequestContext, args: Record<string, un
     return matches[index];
   }
   if (matches.length > 1) {
+    // Many processes own helper/IME windows (e.g. "MSCTFIME UI", "IME", tiny
+    // zero-sized owned windows). Without an explicit --index, prefer the single
+    // visible, non-minimized, non-empty window when that is unambiguous.
+    const primary = matches.filter((w) => w.visible !== false && !w.minimized && (w.width ?? 0) > 0 && (w.height ?? 0) > 0);
+    if (primary.length === 1) return primary[0];
+    if (primary.length > 1) matches.splice(0, matches.length, ...primary);
     throw new AfError('TARGET_NOT_UNIQUE', `${matches.length} windows match selector: ${described}`, {
       hint: 'Add --index N to pick one, use --hwnd, or narrow --process/--title/--class.',
       details: { selector: sel, count: matches.length, candidates: matches.slice(0, 12).map(summarizeWindow) },

@@ -10,6 +10,7 @@ import {
   toCamel,
   type Flags,
 } from './args.js';
+import { isAbsolute, resolve } from 'node:path';
 
 export interface RemoteInvocation {
   command: string;
@@ -269,11 +270,13 @@ export async function mapRemoteCommand(positionals: string[], flags: Flags, time
       const s = requireSub('screen', sub, ['shot', 'info']);
       if (s === 'info') return { command: 'screen.info', args: {} };
       if (s === 'shot') {
+        const rawOutput = flagString(flags, 'output');
+        const output = rawOutput && !isAbsolute(rawOutput) ? resolve(rawOutput) : rawOutput;
         return {
           command: 'screen.shot',
           args: compact({
             ...selectorArgs(flags),
-            output: flagString(flags, 'output'),
+            output,
             rect: flagString(flags, 'rect'),
             monitor: flagNumber(flags, 'monitor'),
           }),

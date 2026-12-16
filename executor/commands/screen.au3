@@ -13,7 +13,10 @@ Func _GetMonitors()
 	For $i = 1 To $iCount
 		Local $aInfo = _WinAPI_GetMonitorInfo($aMons[$i][0])
 		If @error Or Not IsArray($aInfo) Then ContinueLoop
-		Local $tRect = $aInfo[1]
+		; $aInfo[0] is the full display rectangle (rcMonitor); $aInfo[1] is the work
+		; area (rcWork), which excludes the taskbar. Screenshots and screen
+		; coordinates must use the full display rectangle.
+		Local $tRect = $aInfo[0]
 		Local $iX = DllStructGetData($tRect, 1)
 		Local $iY = DllStructGetData($tRect, 2)
 		Local $iR = DllStructGetData($tRect, 3)
