@@ -285,6 +285,88 @@ export async function mapRemoteCommand(positionals: string[], flags: Flags, time
       return unexpectedSub('screen', s, ['shot', 'info']);
     }
 
+    case 'image': {
+      const s = requireSub('image', sub, ['info', 'color']);
+      if (s === 'info') {
+        const rawImage = positionals[2] ?? flagString(flags, 'image');
+        if (!rawImage) throw new CliUsageError('af image info requires an image path', 'Example: af image info shot.png');
+        const image = isAbsolute(rawImage) ? rawImage : resolve(rawImage);
+        return { command: 'image.info', args: { image } };
+      }
+      const colorSub = requireSub('image color', positionals[2], ['sample', 'find']);
+      const rawImage = positionals[3] ?? flagString(flags, 'image');
+      const image = rawImage && !isAbsolute(rawImage) ? resolve(rawImage) : rawImage;
+      if (colorSub === 'sample') {
+        if (!image) throw new CliUsageError('af image color sample requires an image path', 'Example: af image color sample shot.png --x 10 --y 20');
+        const mode = hasFlag(flags, 'center') ? 'center' : flagString(flags, 'mode');
+        return {
+          command: 'image.color.sample',
+          args: compact({
+            image,
+            x: flagNumber(flags, 'x'),
+            y: flagNumber(flags, 'y'),
+            mode,
+            rect: flagString(flags, 'rect'),
+          }),
+        };
+      }
+      if (colorSub === 'find') {
+        if (!image) throw new CliUsageError('af image color find requires an image path', 'Example: af image color find shot.png --color "#ff8800"');
+        const color = flagString(flags, 'color') ?? flagString(flags, 'hex');
+        if (!color) throw new CliUsageError('af image color find requires --color', 'Example: af image color find shot.png --color "#ff8800" --tolerance 12');
+        return {
+          command: 'image.color.find',
+          args: compact({
+            image,
+            color,
+            tolerance: flagNumber(flags, 'tolerance'),
+            occurrence: flagNumber(flags, 'occurrence'),
+            rect: flagString(flags, 'rect'),
+            origin: flagString(flags, 'origin'),
+          }),
+        };
+      }
+      return unexpectedSub('image color', colorSub, ['sample', 'find']);
+    }
+
+    case 'ocr': {
+      const s = requireSub('ocr', sub, ['read', 'find']);
+      const captureArgs = {
+        ...selectorArgs(flags),
+        rect: flagString(flags, 'rect'),
+        monitor: flagNumber(flags, 'monitor'),
+        output: flagString(flags, 'output'),
+      };
+      if (s === 'read') {
+        const rawImage = flagString(flags, 'image') ?? (positionals[2] && !positionals[2].startsWith('-') ? positionals[2] : undefined);
+        const image = rawImage && !isAbsolute(rawImage) ? resolve(rawImage) : rawImage;
+        return {
+          command: 'ocr.read',
+          args: compact({ ...captureArgs, image, lang: flagString(flags, 'lang') }),
+        };
+      }
+      if (s === 'find') {
+        const text = flagString(flags, 'text') ?? positionals[2];
+        if (!text) throw new CliUsageError('af ocr find requires text', 'Example: af ocr find shot.png --text "开始"');
+        const rawImage = flagString(flags, 'image');
+        const image = rawImage && !isAbsolute(rawImage) ? resolve(rawImage) : rawImage;
+        return {
+          command: 'ocr.find',
+          args: compact({
+            ...captureArgs,
+            image,
+            text,
+            lang: flagString(flags, 'lang'),
+            regex: hasFlag(flags, 'regex') ? true : undefined,
+            caseSensitive: hasFlag(flags, 'case-sensitive') ? true : undefined,
+            occurrence: flagNumber(flags, 'occurrence'),
+            origin: flagString(flags, 'origin'),
+          }),
+        };
+      }
+      return unexpectedSub('ocr', s, ['read', 'find']);
+    }
+
     case 'cursor': {
       const s = requireSub('cursor', sub, ['position']);
       if (s === 'position') return { command: 'cursor.position', args: {} };

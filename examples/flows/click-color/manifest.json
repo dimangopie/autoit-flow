@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "click-color",
+  "name": "Click a color region (composed flow)",
+  "version": "1.0.0",
+  "status": "active",
+  "description": "Reuse the locate-color atom via flow.call and click the largest matching color region. Demonstrates screenshot -> color find -> click pipeline. Requires locate-color to be saved/imported.",
+  "inputs": [
+    { "name": "color", "type": "string", "required": true, "description": "Target hex color, e.g. #ff8800" },
+    { "name": "tolerance", "type": "number", "required": false, "default": 12, "description": "Max per-channel difference (0-255)" },
+    { "name": "occurrence", "type": "number", "required": false, "default": 1, "description": "1-based region sorted by area descending" }
+  ],
+  "outputs": [
+    { "name": "clicked", "type": "boolean", "description": "Whether a click was sent" },
+    { "name": "x", "type": "number", "description": "Clicked screen X" },
+    { "name": "y", "type": "number", "description": "Clicked screen Y" }
+  ],
+  "tags": ["pipeline", "color", "composed"]
+}

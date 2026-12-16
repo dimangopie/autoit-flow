@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "locate-color",
+  "name": "Locate a color region on the primary monitor",
+  "version": "1.0.0",
+  "status": "active",
+  "description": "Pipeline atom: capture the primary monitor, find the largest connected region matching a hex color, and return screen coordinates. Read-only.",
+  "inputs": [
+    {
+      "name": "color",
+      "type": "string",
+      "required": true,
+      "description": "Target hex color, e.g. #ff8800"
+    },
+    {
+      "name": "tolerance",
+      "type": "number",
+      "required": false,
+      "default": 12,
+      "description": "Max per-channel difference (0-255)"
+    },
+    {
+      "name": "occurrence",
+      "type": "number",
+      "required": false,
+      "default": 1,
+      "description": "1-based region when sorted by area descending"
+    }
+  ],
+  "outputs": [
+    { "name": "found", "type": "boolean", "description": "Whether a matching region was found" },
+    { "name": "x", "type": "number", "description": "Screen X of a matching pixel" },
+    { "name": "y", "type": "number", "description": "Screen Y of a matching pixel" },
+    { "name": "bbox", "type": "json", "description": "Bounding box in screen coordinates" }
+  ],
+  "tags": ["pipeline", "color", "atom", "read-only"]
+}

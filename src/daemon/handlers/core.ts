@@ -13,6 +13,7 @@ import {
   wildcardMatch,
 } from '../permissions.js';
 import type { CommandRegistry } from '../registry.js';
+import { registerVisionCommands } from './vision.js';
 import { filterWindows, listWindows, resolveWindow, selectorFromArgs } from '../selector.js';
 import { updateConfig, patchFromPath } from '../../store/config-store.js';
 import { exportTrace, findTrace, recentTraces } from '../../store/traces.js';
@@ -411,8 +412,8 @@ async function inputType(args: Args, ctx: RequestContext): Promise<unknown> {
 
 /**
  * input.settext:
- *  - with a control target (controlId or control class/text) â†’ control.settext;
- *  - otherwise â†’ clipboard paste (set clipboard, optionally activate window, send ctrl+v).
+ *  - with a control target (controlId or control class/text) â†?control.settext;
+ *  - otherwise â†?clipboard paste (set clipboard, optionally activate window, send ctrl+v).
  * MVP does not restore the previous clipboard contents.
  */
 async function inputSetText(args: Args, ctx: RequestContext): Promise<unknown> {
@@ -763,7 +764,6 @@ export function registerCoreCommands(registry: CommandRegistry): void {
     .register('clipboard.set', 'Write clipboard text', clipboardSet)
     .register('wait.for', 'Wait for window/process/process-exit/file', waitFor)
     .register('observe', 'Take an observation snapshot', observe)
-    .register('ocr.read', 'OCR read (not implemented in MVP)', async () => observeUnavailable('ocr.read'))
     .register('detect.all', 'YOLO full detection (not implemented in MVP)', async () => observeUnavailable('detect.all'))
     .register('detect.desc', 'YOLO open-vocabulary detection (not implemented in MVP)', async () => observeUnavailable('detect.desc'))
     .register('template.list', 'List templates (not implemented in MVP)', async () => observeUnavailable('template.list'))
@@ -773,6 +773,7 @@ export function registerCoreCommands(registry: CommandRegistry): void {
     .register('trace.list', 'List recent trace entries', traceList)
     .register('trace.show', 'Show all trace entries for a traceId', traceShow)
     .register('trace.export', 'Export a trace to JSON', traceExport);
+  registerVisionCommands(registry);
 }
 
 // Re-export helpers useful to the flow engine.

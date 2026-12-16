@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "region-text",
+  "name": "Find text inside a screen region",
+  "version": "1.0.0",
+  "status": "active",
+  "description": "Region-select pipeline: capture only rect, OCR it with Windows OCR, and return screen coordinates. Read-only.",
+  "inputs": [
+    { "name": "rect", "type": "string", "required": true, "description": "Screen region x,y,width,height (physical pixels)" },
+    { "name": "text", "type": "string", "required": true, "description": "Text to find" },
+    { "name": "lang", "type": "string", "required": false, "default": "zh-Hans-CN", "description": "Windows OCR language tag" },
+    { "name": "occurrence", "type": "number", "required": false, "default": 1, "description": "1-based occurrence" }
+  ],
+  "outputs": [
+    { "name": "found", "type": "boolean", "description": "Whether the text was found" },
+    { "name": "x", "type": "number", "description": "Screen X of the match center" },
+    { "name": "y", "type": "number", "description": "Screen Y of the match center" },
+    { "name": "shotPath", "type": "path", "description": "Region screenshot used for OCR" }
+  ],
+  "tags": ["pipeline", "ocr", "region", "read-only"]
+}

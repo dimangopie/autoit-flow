@@ -245,8 +245,8 @@ mkdirSync(afHome, { recursive: true });
   record('window info without selector → USAGE_ERROR exit 2', noSelOk ? 'PASS' : 'FAIL', noSelOk ? '' : `exit=${noSel.code} ${JSON.stringify(noSel.env ?? noSel.parseError).slice(0, 200)}`);
 
   const ocr = runAf(['ocr', 'read']);
-  const ocrOk = expectEnvelope('ocr read', ocr) && ocr.code === 8 && ocr.env.ok === false && ocr.env.error.code === 'OBSERVE_UNAVAILABLE';
-  record('ocr read → OBSERVE_UNAVAILABLE exit 8', ocrOk ? 'PASS' : 'FAIL', ocrOk ? '' : `exit=${ocr.code} ${JSON.stringify(ocr.env ?? ocr.parseError).slice(0, 200)}`);
+  const ocrOk = expectEnvelope('ocr read', ocr) && ocr.code === 0 && ocr.env.ok === true && Array.isArray(ocr.env.data?.lines);
+  record('ocr read live screen → OK exit 0', ocrOk ? 'PASS' : 'FAIL', ocrOk ? `lines=${ocr.env.data.lines.length}` : `exit=${ocr.code} ${JSON.stringify(ocr.env ?? ocr.parseError).slice(0, 200)}`);
 }
 
 // 9. wait.for file: success and TIMEOUT

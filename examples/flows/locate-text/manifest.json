@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "locate-text",
+  "name": "Locate text on the primary monitor",
+  "version": "1.0.0",
+  "status": "active",
+  "description": "Pipeline atom: capture the primary monitor, OCR it with Windows OCR, and return the screen coordinates of the requested text. Read-only.",
+  "inputs": [
+    {
+      "name": "text",
+      "type": "string",
+      "required": true,
+      "description": "Text to find. Matching ignores whitespace inserted between CJK characters."
+    },
+    {
+      "name": "lang",
+      "type": "string",
+      "required": false,
+      "default": "zh-Hans-CN",
+      "description": "Windows OCR language tag (zh-Hans-CN or en-US, etc.)"
+    },
+    {
+      "name": "occurrence",
+      "type": "number",
+      "required": false,
+      "default": 1,
+      "description": "1-based occurrence when the text appears multiple times"
+    },
+    {
+      "name": "regex",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Treat text as a regular expression"
+    }
+  ],
+  "outputs": [
+    { "name": "found", "type": "boolean", "description": "Whether the text was found" },
+    { "name": "x", "type": "number", "description": "Screen X of the match center" },
+    { "name": "y", "type": "number", "description": "Screen Y of the match center" },
+    { "name": "shotPath", "type": "path", "description": "Screenshot used for OCR" }
+  ],
+  "tags": ["pipeline", "ocr", "atom", "read-only"]
+}
