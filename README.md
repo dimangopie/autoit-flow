@@ -4,7 +4,7 @@
 
 - 规划：[PLAN.md](PLAN.md)
 - 模块契约：[docs/CONTRACTS.md](docs/CONTRACTS.md)
-- Agent 使用手册（skill）：[.dsh/skills/autoit-flow/SKILL.md](.dsh/skills/autoit-flow/SKILL.md)
+- Agent 使用手册（skill）：[docs/skills/autoit-flow/SKILL.md](docs/skills/autoit-flow/SKILL.md)
 - 场景测试报告：[docs/TEST-REPORT.md](docs/TEST-REPORT.md)
 - Draw & Guess 勘察记录：[docs/recon/draw-guess/guide.md](docs/recon/draw-guess/guide.md)
 
@@ -91,7 +91,7 @@ src/
   store/        # 配置 / 轨迹 / daemon 状态持久化
 executor/       # AutoIt 侧（dispatch.au3 + 库 + 命令）
 resources/ocr/  # Windows OCR PowerShell 适配器
-.dsh/skills/    # Agent 使用手册（autoit-flow skill 与管道配方）
+docs/skills/    # Agent 使用手册（autoit-flow skill 与管道配方）
 examples/flows/ # 示例流程包
 tests/          # 测试与冒烟脚本
 docs/           # 文档、契约与勘察记录
