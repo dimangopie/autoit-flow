@@ -9,8 +9,8 @@ AutoIt Flow 让 AI Agent 或 Python 程序通过 **结构化观察 + 受控原�
 docs/
   README.md                  ← 你在这里（总目录）
   01-getting-started/         ← 安装、首次运行、第一个可复用函数
-  02-commands/                ← Python Runtime API、观察原语与管道
-  03-code-reuse/              ← 函数规范、代码复用与管道组合
+  02-commands/                ← Python Runtime API、观察原语与函数传参
+  03-code-reuse/              ← 函数规范、代码复用与参数传递
   04-agent/                   ← Agent 如何使用 skill
   skills/autoit-flow/         ← 随项目发行的 Agent skill 与配方
   reference/CONTRACTS.md      ← 模块契约（开发者参考）
@@ -21,11 +21,11 @@ docs/
 | --- | --- |
 | [01 快速开始](01-getting-started/README.md) | 环境要求、安装、首次运行、第一个可复用函数 |
 | [02 API 与观察](02-commands/README.md) | Runtime 命名空间、窗口/输入/进程、颜色与 OCR 观察原语 |
-| [03 代码与函数复用](03-code-reuse/README.md) | 函数规范、模块组织、管道组合；流程引擎已移除 |
+| [03 代码与函数复用](03-code-reuse/README.md) | 函数规范、模块组织、参数传递与函数组合；流程引擎已移除 |
 | [04 Agent 使用](04-agent/README.md) | Agent 工作循环、skill 使用方式、观察优先原则 |
 | [Agent skill](skills/autoit-flow/SKILL.md) | 随项目发行的完整 playbook（含编码规范） |
-| [管道配方](skills/autoit-flow/references/pipeline-cookbook.md) | OCR/颜色/选区/函数复用配方 |
-| [示例函数](../examples/reusable_pipeline.py) | 可复制的定位/点击 helper |
+| [函数配方](skills/autoit-flow/references/function-cookbook.md) | OCR/颜色/选区/函数复用配方 |
+| [示例函数](../examples/reusable_functions.py) | 可复制的定位/点击 helper |
 | [实现契约](reference/CONTRACTS.md) | 模块接口与协议（开发者参考） |
 | [测试报告](testing/TEST-REPORT.md) | 网页、Photoshop、Steam 游戏场景验证 |
 | [项目规划](../PLAN.md) | 历史架构与里程碑 |

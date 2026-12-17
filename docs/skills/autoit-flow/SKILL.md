@@ -1,14 +1,15 @@
 ---
 name: autoit-flow
-description: Drive and automate the Windows desktop from Python with the local AutoIt Flow library — observe windows/screenshots, click/type, capture and OCR text, sample/find colors, and write reusable Python automation functions. Use when a task requires operating GUI apps (games, Photoshop, browsers, installers), or when you need to build/test/reuse a code-level automation pipeline. There is no CLI and no YAML flow engine; import autoit_flow.Runtime from Python and organize reusable helpers as functions.
+description: Drive and automate the Windows desktop from Python with the local AutoIt Flow library — observe windows/screenshots, click/type, capture and OCR text, sample/find colors, and write reusable Python automation functions. Use when a task requires operating GUI apps (games, Photoshop, browsers, installers), or when you need to build/test/reuse Python automation code. There is no CLI or YAML flow engine; import autoit_flow.Runtime from Python and organize reusable helpers as functions that exchange data through arguments and return values.
 ---
 
 # AutoIt Flow — Agent Playbook
 
 AutoIt Flow is a **Python API library** for Windows desktop automation. It exposes structured
 primitives: window control, screenshots, mouse/keyboard, OCR, image color sampling/matching. There
-is **no daemon, no CLI, and no YAML flow engine**. Reuse comes from ordinary **Python functions and
-modules**: locate helpers, action helpers and composed pipelines that you write, import and test.
+is **no daemon, no CLI, and no YAML flow engine**. Reuse comes from
+ordinary **Python functions and modules**: locate helpers, action helpers and composed functions
+that you write, import and test.
 
 Use it when you must **operate a GUI**, not when you can call an API directly.
 
@@ -81,7 +82,7 @@ your_project/
 
 Put reusable helpers under `automation/` and import them from task scripts. Add new helpers to the
 existing module/section instead of rewriting the same sequence; a task script should read like a
-short pipeline.
+short sequence of function calls with explicit arguments.
 
 ### Function rules
 
@@ -97,11 +98,12 @@ short pipeline.
 4. **Locators retry with a deadline**, then raise `AfError` (`TARGET_NOT_FOUND` or `TIMEOUT`) with
    a useful `hint`/`details`. Actions (click/key/type) stay separate and are called after the locator
    returns. Don't use fixed `sleep` to guess UI readiness; observe or `wait.for_`.
-5. **Return structured evidence**: the locator hit (including `screenX/screenY`, `bbox`, `found`,
-   the screenshot) and/or a user-facing result. Callers pass the returned coordinates to
-   `af.input.click(hit["screenX"], hit["screenY"])`; never recompute them from a screenshot in the
-   caller.
-6. **Compose instead of copy-paste**: `click_text` calls `find_text`; a pipeline calls
+5. **Return structured evidence**: the locator hit (including `screenX/screenY`, `bbox`, `found`).
+   Callers pass the returned hit to a click helper (or pass its coordinates to
+   `af.input.click(hit["screenX"], hit["screenY"])`); never recompute them from a screenshot in the
+   caller. Data moves between functions only through arguments and return values.
+6. **Compose instead of copy-paste**: `click_text` calls `find_text` and passes its hit to
+   `click_hit`; a task script calls
    `click_text`, then `verify_text`, then `click_color`; share pure data transforms (color math,
    rectangle offsets, parsing) as plain functions that unit tests can call.
 7. **Verify every side-effecting helper** (or return enough for the caller to verify). Raise when
@@ -152,7 +154,7 @@ def click_text(af: Runtime, text: str, **kwargs: Any) -> dict[str, Any]:
     return hit
 ```
 
-A complete copyable version is in `examples/reusable_pipeline.py` in the repository.
+A complete copyable version is in `examples/reusable_functions.py` in the repository.
 
 ### Composing a task
 
@@ -205,23 +207,28 @@ Safety: `process.start` / `process.kill` are L2 and require the target in
 `NEEDS_APPROVAL`, ask the user to allow the executable. Do not close/kill unrelated apps.
 Read-only observation, clicks, keys, OCR and image operations do not need approval.
 
-## Pipeline thinking
+## Passing data between functions
 
-A pipeline passes **artifacts** from one primitive to the next:
+Pass values through normal function arguments and return values — there is no implicit artifact
+chain, runner, or DSL:
 
 - `screen.shot()` returns `{ path, x, y, width, height }` where `(x,y)` is the screen position of
-  the image's top-left pixel.
+  the image's top-left pixel. Keep it in a local variable and pass what the next function needs
+  (`image=shot["path"]`, `origin={"x": shot["x"], "y": shot["y"]}`).
 - `image.*` and `ocr.*` work in **image pixels**; pass `origin={"x": shot["x"], "y": shot["y"]}`
-  to get **screen** coords for clicking. `image.find` returns `screenX/screenY` (alias `x/y`);
+  when you need **screen** coords. `image.find` returns `screenX/screenY` (alias `x/y`);
   `ocr.find` returns `screenX/screenY` (`x/y`).
-- **Region → text → click**: `shot = af.screen.shot(rect=...)` → `hit = af.ocr.find("确定",
-  image=shot["path"], origin=...)` → `af.input.click(hit["screenX"], hit["screenY"])`.
-- **Region → color → click**: `shot = af.screen.shot(rect=...)` → `hit = af.image.find(shot["path"],
-  "#3498db", tolerance=4, origin=...)` → click `hit["screenX"], hit["screenY"]`.
-- **Color → assert/branch**: `image.sample` then compare `hex` to confirm a selection/highlight.
-- **OCR line → field extraction**: `ocr.read` gives `boxes[]` with per-line bbox; compute relative
-  offsets or click the line center.
-- **Reuse**: package the above as Python functions in `automation/` and compose them.
+- **Region → text → click**: `shot = af.screen.shot(rect=...)`; `hit = af.ocr.find("确定",
+  image=shot["path"], origin=...)`; `click_hit(af, hit)` (or `af.input.click(hit["screenX"],
+  hit["screenY"])`).
+- **Region → color → click**: `shot = af.screen.shot(rect=...)`; `hit = af.image.find(shot["path"],
+  "#3498db", tolerance=4, origin=...)`; `click_hit(af, hit)`.
+- **Color → assert/branch**: `sample = af.image.sample(...)`; compare `sample["hex"]` to confirm a
+  selection/highlight.
+- **OCR line → field extraction**: `read = af.ocr.read(...)` gives `boxes[]`; pass `read` to a
+  pure function that computes offsets or line centers.
+- **Reuse**: package the above as Python functions in `automation/`; pass locator results as
+  arguments to action/verification functions.
 
 Color matching: `image.find` matches each channel within `tolerance` (0–255, default 12), finds
 4-connected components, sorts by area descending, `occurrence=N` picks the N-th largest; returns
@@ -230,4 +237,4 @@ omit for profile languages), matching strips whitespace OCR inserts between CJK 
 `regex=True` enables regex, `occurrence` picks the N-th match. Image/OCR methods accept either an
 image path or a live selector/rect to capture; `ocr.read` includes `boxes`.
 
-More recipes: `references/pipeline-cookbook.md` in this skill folder.
+More recipes: `references/function-cookbook.md` in this skill folder.

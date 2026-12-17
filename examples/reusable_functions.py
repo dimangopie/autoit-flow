@@ -1,9 +1,9 @@
 """Reusable desktop-automation functions built on the AutoIt Flow Python API.
 
-Copy this module into your project (or turn it into a package) and compose the
-small, typed functions below instead of saving screen coordinates or YAML flows.
-Every locator captures fresh observations at run time, retries until a timeout,
-and returns the screen coordinates produced by the observation primitive.
+Functions exchange data through explicit arguments and return values: a locator
+returns a hit dictionary, and the caller passes that dictionary to ``click_hit``
+or inspects its fields. Plain Python calls pass those values directly. Copy this
+module into ``automation/`` and add app-specific helpers.
 """
 
 from __future__ import annotations
@@ -24,11 +24,22 @@ def find_text(
     timeout_ms: int = 3000,
     interval_ms: int = 250,
 ) -> dict[str, Any]:
-    """Locate visible text and return screen coordinates.
+    """Locate visible text and return a hit with screen coordinates.
 
-    Raises ``AfError`` (code ``TARGET_NOT_FOUND``) when the text never appears
-    before the timeout. ``rect`` limits the search to a screen region; the
-    screenshot origin is applied by the caller so results survive window moves.
+    Args:
+        af: The runtime to drive.
+        text: Visible text to find.
+        rect: Optional screen region ``{x, y, width, height}`` to restrict capture.
+        lang: Windows OCR language tag; ``None`` uses the profile languages.
+        occurrence: Which match to return when the text occurs more than once.
+        timeout_ms: Total time to keep observing before failing.
+        interval_ms: Delay between observations.
+
+    Returns:
+        The OCR hit dictionary (``found``, ``screenX/screenY``, ``bbox``, ...).
+
+    Raises:
+        AfError: ``TARGET_NOT_FOUND`` when the text never appears before timeout.
     """
     deadline = time.monotonic() + timeout_ms / 1000
     while True:
@@ -41,22 +52,32 @@ def find_text(
             origin={"x": shot["x"], "y": shot["y"]},
         )
         if hit["found"]:
-            return {**hit, "shot": shot}
+            return hit
         if time.monotonic() >= deadline:
             raise AfError(
                 "TARGET_NOT_FOUND",
                 f'Text "{text}" was not found within {timeout_ms} ms',
-                hint="Take a fresh screenshot and inspect OCR results before retrying.",
+                hint="Take a fresh screenshot and inspect af.ocr.read(shot['path']).",
                 details={"text": text, "rect": rect, "timeoutMs": timeout_ms},
             )
         time.sleep(interval_ms / 1000)
 
 
-def click_text(af: Runtime, text: str, **kwargs: Any) -> dict[str, Any]:
-    """Find text with :func:`find_text`, click its center, and return the hit."""
-    hit = find_text(af, text, **kwargs)
+def click_hit(af: Runtime, hit: dict[str, Any]) -> dict[str, Any]:
+    """Click the center of a hit returned by a locator function."""
+    if not hit.get("found") or hit.get("screenX") is None or hit.get("screenY") is None:
+        raise AfError(
+            "TARGET_NOT_FOUND",
+            "Cannot click a locator result that has no screen coordinates",
+            hint="Only pass a hit with found=True and screenX/screenY from find_text/find_color.",
+        )
     af.input.click(hit["screenX"], hit["screenY"])
     return hit
+
+
+def click_text(af: Runtime, text: str, **kwargs: Any) -> dict[str, Any]:
+    """Find text, pass the returned hit to click_hit, and return that hit."""
+    return click_hit(af, find_text(af, text, **kwargs))
 
 
 def find_color(
@@ -81,7 +102,7 @@ def find_color(
             origin={"x": shot["x"], "y": shot["y"]},
         )
         if hit["found"]:
-            return {**hit, "shot": shot}
+            return hit
         if time.monotonic() >= deadline:
             raise AfError(
                 "TARGET_NOT_FOUND",
@@ -93,22 +114,25 @@ def find_color(
 
 
 def click_color(af: Runtime, color: str, **kwargs: Any) -> dict[str, Any]:
-    """Find a color with :func:`find_color`, click it, and return the hit."""
-    hit = find_color(af, color, **kwargs)
-    af.input.click(hit["screenX"], hit["screenY"])
-    return hit
+    """Find a color, pass the returned hit to click_hit, and return that hit."""
+    return click_hit(af, find_color(af, color, **kwargs))
 
 
-def click_text_from_region(af: Runtime, text: str, rect: dict[str, int], **kwargs: Any) -> dict[str, Any]:
-    """Region screenshot -> OCR -> click; an explicit pipeline example."""
+def click_text_in_region(
+    af: Runtime,
+    text: str,
+    rect: dict[str, int],
+    *,
+    lang: str | None = "zh-Hans-CN",
+    occurrence: int = 1,
+) -> dict[str, Any]:
+    """Capture one region, OCR it, pass the hit to click_hit, and return it."""
     shot = af.screen.shot(rect=rect)
     hit = af.ocr.find(
         text,
         image=shot["path"],
+        lang=lang,
+        occurrence=occurrence,
         origin={"x": shot["x"], "y": shot["y"]},
-        **kwargs,
     )
-    if not hit["found"]:
-        raise AfError("TARGET_NOT_FOUND", f'Text "{text}" not found in region {rect}')
-    af.input.click(hit["screenX"], hit["screenY"])
-    return {**hit, "shot": shot}
+    return click_hit(af, hit)

@@ -1,7 +1,8 @@
-# Pipeline cookbook (AutoIt Flow)
+# Function cookbook (AutoIt Flow)
 
 All examples use the Python library: `pip install -e .`, then `from autoit_flow import Runtime`.
-There is no flow engine and no YAML: reuse these as functions in your own `automation/` module.
+There is no flow engine: reuse comes from ordinary Python functions, and data moves between them
+through **arguments and return values**.
 
 Build every locator from an observation model so it survives resolution/DPI changes, window moves
 and theme changes. Function inputs should be semantic (`text`, `color`, `selector`, `rect`,
@@ -53,33 +54,41 @@ def find_color(af: Runtime, color: str, *, rect=None, tolerance: int = 12,
         hit = af.image.find(shot["path"], color, tolerance=tolerance,
                             occurrence=occurrence, origin={"x": shot["x"], "y": shot["y"]})
         if hit["found"]:
-            return {**hit, "shot": shot}
+            return hit
         if time.monotonic() >= deadline:
             raise AfError("TARGET_NOT_FOUND", f'color "{color}" not found',
                           details={"rect": rect, "tolerance": tolerance})
         time.sleep(0.25)
 
-def click_color(af: Runtime, color: str, **kwargs) -> dict:
-    hit = find_color(af, color, **kwargs)
+def click_hit(af: Runtime, hit: dict) -> dict:
+    """Click a hit produced by a locator function."""
+    if not hit.get("found"):
+        raise AfError("TARGET_NOT_FOUND", "hit has no usable coordinates")
     af.input.click(hit["screenX"], hit["screenY"])
     return hit
+
+def click_color(af: Runtime, color: str, **kwargs) -> dict:
+    return click_hit(af, find_color(af, color, **kwargs))
 ```
 
-Copy `examples/reusable_pipeline.py` into your project as a starting module, then add app helpers
-that call these primitives.
+Copy `examples/reusable_functions.py` into your project as a starting module, then add app helpers
+that call these functions.
 
-## 4. Compose helpers instead of duplicating pipelines
+## 4. Pass data with function arguments
+
+Store a locator's result in a variable and pass it to the next function as an argument:
 
 ```python
 from autoit_flow import Runtime
-from automation.common import click_text, find_color, find_text
+from automation.common import click_hit, click_text, find_color, find_text
 
 with Runtime() as af:
     af.windows.activate(process="YourApp.exe")
     click_text(af, "设置")
     hit = find_color(af, "#3498db", rect={"x": 800, "y": 450, "width": 500, "height": 300})
-    af.input.click(hit["screenX"], hit["screenY"])
-    assert find_text(af, "已保存", timeout_ms=5000)["found"]
+    click_hit(af, hit)
+    found = find_text(af, "已保存", timeout_ms=5000)
+    assert found["found"]
 ```
 
 Guidelines for composed code:
@@ -89,6 +98,7 @@ Guidelines for composed code:
 - A locator never clicks; a click helper never verifies; a task script composes and verifies.
 - Keep verification functions explicit (`verify_text`, `sample_color`, `wait_for_window`), so a
   failed postcondition raises with a clear error instead of silently continuing.
+- Do not introduce an implicit artifact chain or runner: pass ordinary Python values directly.
 
 ## 5. From exploration to tested code
 
@@ -104,6 +114,7 @@ Guidelines for composed code:
 ## 6. Checklist
 
 - No `af.flows`, no YAML/JSON flow packs, no `flow.run`.
+- No hidden artifact chain; pass values as function arguments.
 - No hard-coded coordinates unless isolated as a documented fallback.
 - Retries use a deadline and observation, not fixed `sleep` for readiness.
 - Every side-effecting helper returns evidence or verifies its result.

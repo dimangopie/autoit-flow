@@ -1,6 +1,6 @@
 # 02 API 与观察
 
-本章说明 Python Runtime 的命名空间、观察原语与“观察 → 坐标 → 动作”的管道写法。
+本章说明 Python Runtime 的命名空间、观察原语与“观察 → 坐标 → 动作”的函数传参写法。
 项目只提供 Python API，没有 CLI；所有调用都在当前 Python 进程内完成，执行经临时 AutoIt 子进程完成。
 
 ## 1. 基本约定
@@ -71,7 +71,7 @@ with Runtime() as af:
 - `ocr.read` 返回 `lines[]` 与 `boxes[]`（每行文本框），可以据此计算相对偏移。
 - 艺术字体、游戏滤镜、图标场景 OCR 可能识别不出文字，此时改用颜色、视觉或检测模型。
 
-### 3.3 选区管道
+### 3.3 选区截图与参数传递
 
 ```python
 with Runtime() as af:
@@ -82,8 +82,9 @@ with Runtime() as af:
         af.input.click(hit["screenX"], hit["screenY"])
 ```
 
-把这两段封装为可复用函数即可：`examples/reusable_pipeline.py` 提供 `find_color` / `click_color`、
-`find_text` / `click_text` 等示例；`automation/` 下的函数应使用语义参数并组合调用。
+把这两段封装为可复用函数即可：定位函数返回命中结果（含 `screenX/screenY`），调用方将其作为参数传给点击函数，例如
+`examples/reusable_functions.py` 提供的 `find_color` / `click_color`、`find_text` / `click_text`；
+`automation/` 下的函数应使用语义参数，通过参数与返回值组合调用。
 
 ## 4. 观察优先，坐标兜底
 

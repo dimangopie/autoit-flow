@@ -7,8 +7,8 @@ AutoIt Flow 面向 AI Agent 提供结构化桌面操作能力；本章说明如�
 Skill 随项目一起发行，位于：
 
 - [docs/skills/autoit-flow/SKILL.md](../skills/autoit-flow/SKILL.md)：完整操作手册与编码规范
-- [docs/skills/autoit-flow/references/pipeline-cookbook.md](../skills/autoit-flow/references/pipeline-cookbook.md)：管道与函数配方
-- [examples/reusable_pipeline.py](../../examples/reusable_pipeline.py)：可直接复制的可复用函数
+- [docs/skills/autoit-flow/references/function-cookbook.md](../skills/autoit-flow/references/function-cookbook.md)：函数配方与参数传递示例
+- [examples/reusable_functions.py](../../examples/reusable_functions.py)：可直接复制的可复用函数
 
 如果 Agent 支持 skill 目录，把 `docs/skills/autoit-flow/` 复制或安装到它的 skill 目录即可
 （在 DSH 项目中通常放到 `.dsh/skills/autoit-flow/`，然后重新加载 skill）。
@@ -50,5 +50,5 @@ with Runtime() as af:
     after = af.screen.shot()
 ```
 
-更完整的管道与函数写法见 [02 API 与观察](<../02-commands/README.md>) 和
+更完整的函数与参数传递写法见 [02 API 与观察](<../02-commands/README.md>) 和
 [03 代码与函数复用](<../03-code-reuse/README.md>)。

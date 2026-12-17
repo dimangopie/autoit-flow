@@ -64,8 +64,9 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 
 - 库本身不提供流程引擎、YAML/JSON flow pack、`Runtime.flows` 或 `flow.*` 动作。
 - 重复操作由使用方写成 Python 函数/模块（建议 `automation/`），规范见
-  [Agent skill](../skills/autoit-flow/SKILL.md) 与 `examples/reusable_pipeline.py`：
+  [Agent skill](../skills/autoit-flow/SKILL.md) 与 `examples/reusable_functions.py`：
   单职责、`af: Runtime` 首参、语义参数、超时重试、结构化返回、组合复用。
+- 函数之间只通过参数与返回值传递数据，不提供隐式数据链或独立运行器。
 
 ## 7. 测试与构建
 

@@ -56,11 +56,11 @@ with Runtime() as af:
         af.input.click(hit["screenX"], hit["screenY"])
 ```
 
-重复使用时，把“截图 → 定位”封装成函数（完整示例见 `examples/reusable_pipeline.py`）：
+重复使用时，把“截图 → 定位 → 点击”封装成函数：定位函数返回命中结果，调用方把它作为参数传给点击函数（完整示例见 `examples/reusable_functions.py`）：
 
 ```python
 from autoit_flow import Runtime
-from examples.reusable_pipeline import click_text
+from examples.reusable_functions import click_text
 
 with Runtime() as af:
     hit = click_text(af, "开始", lang="zh-Hans-CN")

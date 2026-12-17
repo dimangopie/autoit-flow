@@ -2,9 +2,9 @@
 
 日期：2026-12-16 · 环境：Windows，2560×1600 主屏，150% DPI。（本报告为改造成 Python API 库前的场景记录；
 表中的 `af` 命令等价于现在的 `Runtime` 调用。报告里的 `flow` 命令/`flow.call` 属于已删除的旧流程引擎，
-对应的观察与点击管道现在写成 `examples/reusable_pipeline.py` 风格的 Python 函数。）
+对应的观察与点击步骤现在写成 `examples/reusable_functions.py` 风格的 Python 函数，通过参数传递数据。）
 
-测试目标：验证「观察（截图 / OCR / 颜色）→ 定位 → 动作 → 再观察」的管道式用法，
+测试目标：验证「观察（截图 / OCR / 颜色）→ 定位 → 动作 → 再观察」的函数传参用法，
 以及选区截图（`rect` + `origin`）在真实桌面软件中的可用性。
 
 ## 1. 网页（Microsoft Edge，本地测试页）
@@ -63,9 +63,9 @@ python -m unittest discover -s tests/python -v   # 4 passed
 
 ## 结论与观察
 
-- 截图 → OCR/颜色定位 → 返回屏幕坐标 → 点击 → 再验证 的管道在网页与 Slay the Spire 2 上闭环成功；
+- 截图 → OCR/颜色定位 → 返回屏幕坐标 → 参数传给点击函数 → 再验证的操作链路在网页与 Slay the Spire 2 上闭环成功；
   `region-color` / `region-text` 验证了“选区截图 + 颜色/文本”这条用户强调的路径。
-- 上表中的“选区截图 + 颜色/文本”路径即 `examples/reusable_pipeline.py` 中 `find_color` /
+- 上表中的“选区截图 + 颜色/文本”路径即 `examples/reusable_functions.py` 中 `find_color` /
   `find_text` 等函数的原型；复用方式改为 Python 函数组合。
 - 当前限制：Windows OCR 对游戏艺术字体/滤镜识别较弱，需要代理视觉、模板匹配或 YOLO 检测兜底；
   游戏中定制渲染 UI 不一定能通过 OCR 文本命中。
