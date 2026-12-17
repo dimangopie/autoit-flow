@@ -95,6 +95,7 @@ class Runtime:
         self.image = ImageAPI(self)
         self.ocr = OcrAPI(self)
         self.detect = DetectAPI(self)
+        self.template = TemplateAPI(self)
         self.config = ConfigAPI(self)
         self.traces = TracesAPI(self)
         self.trace = self.traces
@@ -600,18 +601,38 @@ class OcrAPI:
         out = _selector_args(kwargs)
         return out
 
-    def read(self, image: str | None = None, *, lang: str | None = None, **kwargs: Any) -> dict[str, Any]:
+    def read(self, image: str | None = None, *, lang: str | None = None, rect: Any = None,
+             scale: Any = None, backend: str | None = None, grayscale: bool | None = None,
+             contrast: float | None = None, sharpen: bool | None = None,
+             threshold: int | None = None, **kwargs: Any) -> dict[str, Any]:
         args: dict[str, Any] = {}
         if image is not None:
             args["image"] = str(image)
         args.update(self._capture_args(kwargs))
         if lang is not None:
             args["lang"] = lang
+        if rect is not None:
+            args["rect"] = rect
+        if scale is not None:
+            args["scale"] = scale
+        if backend is not None:
+            args["backend"] = backend
+        if grayscale is not None:
+            args["grayscale"] = grayscale
+        if contrast is not None:
+            args["contrast"] = contrast
+        if sharpen is not None:
+            args["sharpen"] = sharpen
+        if threshold is not None:
+            args["threshold"] = threshold
         return self._rt.call("ocr.read", args)
 
     def find(self, text: str | None = None, *, pattern: str | None = None, image: str | None = None,
              lang: str | None = None, occurrence: int | None = None, regex: bool = False,
-             case_sensitive: bool = False, origin: Any = None, **kwargs: Any) -> dict[str, Any]:
+             case_sensitive: bool = False, origin: Any = None, rect: Any = None,
+             scale: Any = None, backend: str | None = None, grayscale: bool | None = None,
+             contrast: float | None = None, sharpen: bool | None = None,
+             threshold: int | None = None, **kwargs: Any) -> dict[str, Any]:
         args: dict[str, Any] = {}
         if image is not None:
             args["image"] = str(image)
@@ -630,6 +651,20 @@ class OcrAPI:
             args["caseSensitive"] = True
         if origin is not None:
             args["origin"] = origin
+        if rect is not None:
+            args["rect"] = rect
+        if scale is not None:
+            args["scale"] = scale
+        if backend is not None:
+            args["backend"] = backend
+        if grayscale is not None:
+            args["grayscale"] = grayscale
+        if contrast is not None:
+            args["contrast"] = contrast
+        if sharpen is not None:
+            args["sharpen"] = sharpen
+        if threshold is not None:
+            args["threshold"] = threshold
         return self._rt.call("ocr.find", args)
 
 
@@ -672,6 +707,64 @@ class DetectAPI:
     def models(self) -> dict[str, Any]:
         """List known detection models and whether each file is cached locally."""
         return self._rt.call("detect.models", {})
+
+
+class TemplateAPI:
+    """Capture, list and match image templates for fixed UI elements."""
+
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def list(self) -> dict[str, Any]:
+        return self._rt.call("template.list", {})
+
+    def capture(self, image: str | None = None, *, rect: Any = None, name: str | None = None,
+                output: str | Path | None = None, **kwargs: Any) -> dict[str, Any]:
+        args = _selector_args(kwargs)
+        if image is not None:
+            args["image"] = str(image)
+        if rect is not None:
+            args["rect"] = rect
+        if name is not None:
+            args["name"] = name
+        if output is not None:
+            args["output"] = str(output)
+        return self._rt.call("template.capture", args)
+
+    def match(self, template: str | None = None, image: str | None = None, *,
+              threshold: float | None = None, scales: Any = None, rect: Any = None,
+              origin: Any = None, occurrence: int | None = None,
+              max_results: int | None = None, nms_iou: float | None = None,
+              **kwargs: Any) -> dict[str, Any]:
+        args = _selector_args(kwargs)
+        if template is not None:
+            args["template"] = str(template)
+        if image is not None:
+            args["image"] = str(image)
+        if threshold is not None:
+            args["threshold"] = threshold
+        if scales is not None:
+            args["scales"] = scales
+        if rect is not None:
+            args["rect"] = rect
+        if origin is not None:
+            args["origin"] = origin
+        if occurrence is not None:
+            args["occurrence"] = occurrence
+        if max_results is not None:
+            args["maxResults"] = max_results
+        if nms_iou is not None:
+            args["nmsIou"] = nms_iou
+        return self._rt.call("template.match", args)
+
+    def import_template(self, image: str, *, name: str | None = None,
+                        output: str | Path | None = None) -> dict[str, Any]:
+        args: dict[str, Any] = {"image": str(image)}
+        if name is not None:
+            args["name"] = name
+        if output is not None:
+            args["output"] = str(output)
+        return self._rt.call("template.import", args)
 
 
 class ConfigAPI:

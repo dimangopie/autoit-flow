@@ -29,6 +29,8 @@ with Runtime() as af:
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | 需要 L2 白名单放行 |
 | `wait` | `af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=10000)` | 等待窗口/文件/进程状态 |
 | `clipboard` | `af.clipboard.set("hello")` / `af.clipboard.get()` | 剪贴板文本 |
+| `ocr` | `af.ocr.read(path, scale="auto")` / `af.ocr.find("开始", image=path)` | OCR 文本读取与定位（支持选区/预处理） |
+| `template` | `af.template.capture(...)` / `af.template.match("按钮", image=path)` | 模板截图、匹配与屏幕坐标映射 |
 | `detect` | `af.detect.find(classes="person")` / `af.detect.models()` | YOLO 目标检测（首次调用自动下载模型） |
 | `traces` | `af.traces.recent()` / `af.traces.show("...")` | 查看执行历史 |
 | `config` | `af.config.get()` / `af.config.set({"defaultTimeoutMs": 5000})` | 查看/修改配置与权限 |
@@ -65,14 +67,52 @@ with Runtime() as af:
     af.ocr.find("开始", image=shot["path"], lang="zh-Hans-CN",
                 origin={"x": shot["x"], "y": shot["y"]})
     af.ocr.find(pattern="开始|继续", regex=True, image=shot["path"])
+
+    # 小字/低对比度：裁剪区域并放大、预处理
+    read = af.ocr.read(shot["path"], lang="zh-Hans-CN",
+                       rect={"x": 800, "y": 400, "width": 600, "height": 400},
+                       scale="auto", grayscale=True, contrast=1.3, sharpen=True)
+    af.ocr.find("确认", image=shot["path"], backend="windows", scale=2)
 ```
 
-- 使用 Windows OCR，`lang` 可用 `zh-Hans-CN`、`en-US` 等；省略时使用用户配置。
+- 默认使用 Windows OCR；`backend="rapidocr"` 使用 `rapidocr_onnxruntime`（可选依赖），
+  `backend="auto"` 在已安装时优先 RapidOCR，否则回退 Windows OCR。
+- `lang` 可用 `zh-Hans-CN`、`en-US` 等；省略时使用用户配置。
 - 中文 OCR 常在字间插入空格，匹配会自动忽略空白；`occurrence=N` 选第 N 处。
-- `ocr.read` 返回 `lines[]` 与 `boxes[]`（每行文本框），可以据此计算相对偏移。
-- 艺术字体、游戏滤镜、图标场景 OCR 可能识别不出文字，此时改用颜色、视觉或检测模型。
+- `rect` 限制识别区域；`scale` 为数字或 `"auto"`（小图自动放大，最大边不超过 4096）；
+  `grayscale`、`contrast`、`sharpen`、`threshold` 可选。返回的 `lines[]`/`boxes[]` 坐标始终映射回原图。
+- `ocr.read` 返回 `lines[]`、`boxes[]`、`text`、`backend`、`preprocess`；`preprocess` 记录实际使用的
+  裁剪区域、缩放比例与预处理开关。
+- 艺术字体、游戏滤镜、图标场景 OCR 可能识别不出文字，此时改用模板、颜色、视觉或检测模型。
 
-### 3.3 YOLO 目标检测
+### 3.3 模板匹配
+
+```python
+with Runtime() as af:
+    shot = af.screen.shot()
+    # 从截图或已有图片裁剪并保存模板到数据目录 templates/
+    af.template.capture(image=shot["path"], rect={"x": 280, "y": 92, "width": 470, "height": 120},
+                        name="确认按钮")
+    af.template.list()
+    hit = af.template.match("确认按钮", image=shot["path"],
+                            rect={"x": 200, "y": 60, "width": 800, "height": 300},
+                            origin={"x": shot["x"], "y": shot["y"]},
+                            threshold=0.82)
+    if hit["found"]:
+        af.input.click(hit["screenX"], hit["screenY"])
+```
+
+- `template.match(template, image=None, ...)` 用多尺度 FFT 归一化互相关匹配，支持 `threshold`
+  （0–1，默认 0.8）、`scales`（如 `[0.8, 1.0, 1.25]`）、`rect` 搜索区、`origin` 屏幕坐标映射、
+  `maxResults` 与 `nmsIou`；返回 `found`、`count`、`matches[]`、最佳命中的 `score`、`bbox`、
+  `imageX/imageY`，传 `origin` 时还有 `screenX/screenY`、`screenBbox`、`x/y`。
+- `template.capture(image=..., rect=..., name=...)` 从已有图片裁剪保存模板（不传 `image` 时按当前窗口/
+  屏幕截图创建）；`template.import_template(image, name=...)` 将现成图片导入模板目录；
+  `template.list()` 列出模板及尺寸。
+- 模板适合图标、固定样式的按钮、游戏元素等 OCR 不稳定的目标；把 `rect` 缩小到目标可能出现的区域可
+  显著提速并减少误匹配。匹配结果仍应通过新截图或另一观察原语验证。
+
+### 3.4 YOLO 目标检测
 
 ```python
 with Runtime() as af:
@@ -106,7 +146,7 @@ with Runtime() as af:
   OCR、颜色匹配或 Agent 自身看截图。`af.observe(withDetect=True)` 可把检测结果并入观察快照。
 - 未检测到目标时 `found=false`、`detections=[]`，不会抛错；模型下载失败抛 `MODEL_DOWNLOAD_ERROR`，推理失败抛 `DETECT_ERROR`。
 
-### 3.4 选区截图与参数传递
+### 3.5 选区截图与参数传递
 
 ```python
 with Runtime() as af:
@@ -123,7 +163,7 @@ with Runtime() as af:
 
 ## 4. 观察优先，坐标兜底
 
-不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、YOLO 检测、后续的模板检测）
+不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、模板匹配、YOLO 检测）
 在运行时给出 `screenX/screenY`，再传给点击/拖拽。这样窗口移动、分辨率或 DPI 变化时函数仍然可用；
 只有确实无法被观察识别的目标（例如唯一的自绘游戏按钮）才使用坐标兜底，并把坐标限制在最小的辅助函数中。
 完整规范见 [Agent skill](../skills/autoit-flow/SKILL.md)。

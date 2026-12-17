@@ -6,6 +6,7 @@ import datetime as _dt
 import json
 import math
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from .permissions import (
     wildcard_match,
 )
 from .selector import filter_windows, list_windows, resolve_window, selector_from_args
+from .template import match_template, save_template_crop
 
 
 def _opt_string(value: Any, name: str) -> str | None:
@@ -136,6 +138,41 @@ def _resolve_image_path(runtime, value: Any) -> str:
     if cwd_path.exists():
         return str(cwd_path)
     return str((runtime.data_dir / p).resolve())
+
+
+def _resolve_template_path(runtime, value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise AfError("USAGE_ERROR", "template path or name is required",
+                      hint="Pass template=<path|name>; use Runtime.template.list() to see saved templates.")
+    p = Path(value).expanduser()
+    candidates: list[Path] = []
+    if p.is_absolute():
+        candidates.append(p)
+    else:
+        candidates.append((Path.cwd() / p).resolve())
+        candidates.append((runtime.paths["templatesDir"] / p).resolve())
+        if not p.suffix:
+            candidates.append((runtime.paths["templatesDir"] / (value + ".png")).resolve())
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return str(candidate.resolve())
+    raise AfError("TARGET_NOT_FOUND", f"template not found: {value}",
+                  hint="Use Runtime.template.capture() to save a template, or Runtime.template.list().",
+                  details={"template": value, "templatesDir": str(runtime.paths["templatesDir"])})
+
+
+def _template_output_path(runtime, args: dict[str, Any], fallback_name: str) -> Path:
+    output = args.get("output")
+    if isinstance(output, str) and output:
+        p = Path(output).expanduser()
+        return p.resolve() if p.is_absolute() else (runtime.data_dir / p).resolve()
+    name = args.get("name")
+    if isinstance(name, str) and name.strip():
+        clean = Path(name.strip()).name
+        if not clean.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".webp")):
+            clean += ".png"
+        return (runtime.paths["templatesDir"] / clean).resolve()
+    return (runtime.paths["templatesDir"] / fallback_name).resolve()
 
 
 def _activate_if_requested(ctx, args: dict[str, Any]) -> dict[str, Any] | None:
@@ -679,8 +716,33 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
         except Exception as exc:
             ctx.warn(f"withDetect failed: {exc}")
     tpl = args.get("withTemplates")
-    if (isinstance(tpl, str) and tpl) or (isinstance(tpl, (list, tuple)) and tpl):
-        ctx.warn("Template matching is not available in this build; templates field omitted.")
+    if tpl:
+        names = _template_names(tpl)
+        if not names:
+            ctx.warn("withTemplates must be a template name or a list of names; templates field omitted.")
+        else:
+            screenshot = snapshot.get("screenshot")
+            try:
+                if isinstance(screenshot, dict) and screenshot.get("path"):
+                    template_image = str(screenshot["path"])
+                    template_origin = None
+                    if "x" in screenshot and "y" in screenshot:
+                        template_origin = {"x": float(screenshot["x"]), "y": float(screenshot["y"])}
+                else:
+                    template_image, template_origin = _capture_if_needed(args, ctx)
+                threshold = float(_opt_number(args.get("templateThreshold"), "templateThreshold") or 0.85)
+                results = []
+                for name in names:
+                    try:
+                        tpl_path = _resolve_template_path(ctx.runtime, name)
+                        matched = match_template(template_image, tpl_path, threshold=threshold,
+                                                 origin=template_origin)
+                        results.append({"template": name, **matched})
+                    except Exception as exc:
+                        ctx.warn(f"template '{name}' failed: {exc}")
+                snapshot["templates"] = results
+            except Exception as exc:
+                ctx.warn(f"withTemplates failed: {exc}")
     return snapshot
 
 
@@ -786,17 +848,36 @@ def image_color_find(args: dict[str, Any], ctx) -> dict[str, Any]:
     return out
 
 
+def _ocr_inputs(args: dict[str, Any], ctx) -> tuple[str, dict[str, float] | None, Any]:
+    given = args.get("image") or args.get("path")
+    if isinstance(given, str) and given:
+        return _resolve_image_path(ctx.runtime, given), _vision_origin(args), args.get("rect")
+    image, cap_origin = _capture_if_needed(args, ctx)
+    return image, _vision_origin(args) or cap_origin, None
+
+
+def _ocr_options(args: dict[str, Any]) -> dict[str, Any]:
+    contrast = _opt_number(args.get("contrast"), "contrast")
+    threshold = _opt_number(args.get("threshold"), "threshold")
+    return {
+        "backend": args.get("backend") if isinstance(args.get("backend"), str) else None,
+        "scale": args.get("scale", args.get("upscale", 1.0)),
+        "grayscale": bool(_opt_bool(args.get("grayscale"))),
+        "contrast": 1.0 if contrast is None else contrast,
+        "sharpen": bool(_opt_bool(args.get("sharpen"))),
+        "threshold": threshold,
+    }
+
+
 def ocr_read(args: dict[str, Any], ctx) -> dict[str, Any]:
-    image, origin = _capture_if_needed(args, ctx)
-    try:
-        result = read_image_text(image, args.get("lang"))
-    except AfError:
-        raise
+    image, origin, ocr_rect = _ocr_inputs(args, ctx)
+    result = read_image_text(image, args.get("lang"), rect=ocr_rect, **_ocr_options(args))
     out: dict[str, Any] = {"image": image}
     if origin:
         out["origin"] = origin
     out.update({"lang": result["lang"], "width": result["width"], "height": result["height"],
-                "lines": result["lines"], "boxes": result["boxes"]})
+                "lines": result["lines"], "boxes": result["boxes"], "text": result["text"],
+                "backend": result["backend"], "preprocess": result["preprocess"]})
     return out
 
 
@@ -804,9 +885,8 @@ def ocr_find(args: dict[str, Any], ctx) -> dict[str, Any]:
     pattern = args.get("text") or args.get("pattern")
     if not isinstance(pattern, str) or not pattern:
         raise AfError("USAGE_ERROR", "text is required")
-    image, cap_origin = _capture_if_needed(args, ctx)
-    result = read_image_text(image, args.get("lang"))
-    origin = _vision_origin(args) or cap_origin
+    image, origin, ocr_rect = _ocr_inputs(args, ctx)
+    result = read_image_text(image, args.get("lang"), rect=ocr_rect, **_ocr_options(args))
     regex = bool(_opt_bool(args.get("regex")))
     case_sensitive = bool(_opt_bool(args.get("caseSensitive")))
     matches = find_ocr_matches(result, pattern, regex=regex, case_sensitive=case_sensitive,
@@ -877,6 +957,118 @@ def detect_models(args: dict[str, Any], ctx) -> dict[str, Any]:
     return ctx.runtime._detector.models()
 
 
+def _template_names(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple)):
+        return [str(part).strip() for part in value if str(part).strip()]
+    return []
+
+
+def template_list(_args: dict[str, Any], ctx) -> dict[str, Any]:
+    root = ctx.runtime.paths["templatesDir"]
+    items: list[dict[str, Any]] = []
+    if root.exists():
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".bmp", ".webp"):
+                continue
+            try:
+                img = load_image(path)
+                width, height = img.width, img.height
+            except Exception:
+                width = height = None
+            items.append({
+                "name": path.stem,
+                "file": path.name,
+                "path": str(path.resolve()),
+                "width": width,
+                "height": height,
+                "size": path.stat().st_size,
+            })
+    return {"templatesDir": str(root), "templates": items, "count": len(items)}
+
+
+def template_capture(args: dict[str, Any], ctx) -> dict[str, Any]:
+    """Crop an existing image, or capture the live desktop, as a PNG template."""
+    given = args.get("image") or args.get("path")
+    if isinstance(given, str) and given:
+        image_path = _resolve_image_path(ctx.runtime, given)
+        output = _template_output_path(ctx.runtime, args, f"template-{ctx.trace_id}.png")
+        origin = _vision_origin(args)
+        rect = args.get("rect")
+        result = save_template_crop(image_path, rect, output)
+        if origin:
+            result["origin"] = origin
+        return result
+
+    output = _template_output_path(ctx.runtime, args, f"template-{ctx.trace_id}.png")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    params: dict[str, Any] = {"output": str(output)}
+    selector_args = {k: args.get(k) for k in ("hwnd", "window", "selector", "process", "title", "titleRegex", "class", "index") if args.get(k) is not None}
+    if selector_args:
+        window = resolve_window(ctx, selector_args, ["window", "selector", "match"])
+        params["hwnd"] = window["hwnd"]
+    if args.get("rect") is not None:
+        params["rect"] = _parse_rect(args["rect"])
+    if args.get("monitor") is not None:
+        params["monitor"] = _opt_number(args.get("monitor"), "monitor")
+    shot = ctx.exec("screen.capture", params)
+    if not isinstance(shot, dict):
+        shot = {}
+    path = shot.get("path") or str(output)
+    result: dict[str, Any] = {
+        "path": path,
+        "width": shot.get("width"),
+        "height": shot.get("height"),
+        "template": {"path": path, "width": shot.get("width"), "height": shot.get("height")},
+    }
+    if "x" in shot and "y" in shot:
+        result["origin"] = {"x": float(shot["x"]), "y": float(shot["y"])}
+    if args.get("rect") is not None:
+        result["rect"] = _parse_rect(args["rect"])
+    return result
+
+
+def template_match(args: dict[str, Any], ctx) -> dict[str, Any]:
+    given = args.get("image") or args.get("path")
+    if isinstance(given, str) and given:
+        image = _resolve_image_path(ctx.runtime, given)
+        cap_origin = None
+        search_rect = args.get("rect")
+    else:
+        image, cap_origin = _capture_if_needed(args, ctx)
+        search_rect = None
+    origin = _vision_origin(args) or cap_origin
+    template_path = _resolve_template_path(ctx.runtime, args.get("template") or args.get("name"))
+    return match_template(
+        image,
+        template_path,
+        threshold=float(_opt_number(args.get("threshold"), "threshold") if args.get("threshold") is not None else 0.8),
+        scales=args.get("scales"),
+        rect=search_rect,
+        origin=origin,
+        max_results=int(_opt_number(args.get("maxResults"), "maxResults") or 20),
+        nms_iou=float(_opt_number(args.get("nmsIou"), "nmsIou") if args.get("nmsIou") is not None else 0.3),
+        occurrence=int(_opt_number(args.get("occurrence"), "occurrence") or 1),
+    )
+
+
+def template_import(args: dict[str, Any], ctx) -> dict[str, Any]:
+    source = _resolve_image_path(ctx.runtime, args.get("image") or args.get("path"))
+    img = load_image(source)
+    output = _template_output_path(ctx.runtime, args, Path(source).name)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if Path(source).resolve() != output:
+        shutil.copyfile(source, output)
+    return {
+        "image": {"path": img.path, "width": img.width, "height": img.height},
+        "template": {"path": str(output), "width": img.width, "height": img.height},
+        "path": str(output),
+        "width": img.width,
+        "height": img.height,
+    }
+
+
 def detect_desc_unavailable(command: str, _args: dict[str, Any] | None = None, _ctx=None):
     raise AfError("OBSERVE_UNAVAILABLE",
                   f"{command} (open-vocabulary detection) is not available in this build",
@@ -916,10 +1108,10 @@ def register_core_handlers(runtime) -> None:
         "detect.find": detect_find,
         "detect.models": detect_models,
         "detect.desc": detect_desc_unavailable,
-        "template.list": lambda a, c: _observe_unavailable("template.list", a, c),
-        "template.capture": lambda a, c: _observe_unavailable("template.capture", a, c),
-        "template.match": lambda a, c: _observe_unavailable("template.match", a, c),
-        "template.import": lambda a, c: _observe_unavailable("template.import", a, c),
+        "template.list": template_list,
+        "template.capture": template_capture,
+        "template.match": template_match,
+        "template.import": template_import,
         "trace.list": trace_list,
         "trace.show": trace_show,
         "trace.export": trace_export,

@@ -55,12 +55,18 @@ produce coordinates at run time**:
    over a pixel position.
 3. **Color/region** — `image.sample` / `image.find` for swatches, highlights, progress bars and
    solid UI regions. Use a capture `rect` to limit the search area.
-4. **YOLO object detection** — `detect.find` for COCO objects (person, car, cup, laptop, ...) and
+4. **Template matching** — `template.capture`/`import_template` saves an icon/button/game sprite crop
+   in the data `templates/` folder; `template.match("name", image=path, rect=..., origin=...)`
+   locates it with multi-scale FFT NCC and returns `score`, `bbox`, `imageX/imageY`, and
+   `screenX/screenY` when `origin` is passed. Use templates for fixed icons, styled buttons and
+   game elements where OCR is unreliable; always verify a match with a fresh screenshot or
+   another observation primitive before acting.
+5. **YOLO object detection** — `detect.find` for COCO objects (person, car, cup, laptop, ...) and
    screen targets that color/OCR cannot distinguish; pass `classes=[...]` to narrow results and
    `conf` / `iou` to tune. The default `yolo11n` model auto-downloads (~10.9 MB) on first use.
    This is closed-vocabulary COCO detection, not text-prompted UI detection: there is no
    `detect.desc` / open-vocabulary prompt API. It is not reliable for generic UI buttons.
-5. **Your own vision** — inspect `af.screen.shot()` yourself for icon-only, stylized or custom-drawn
+6. **Your own vision** — inspect `af.screen.shot()` yourself for icon-only, stylized or custom-drawn
    UI that OCR/color cannot separate, then encode the successful observation in a locator function.
 
 Only fall back to literal coordinates when no observation can identify the target. When you must,
@@ -220,9 +226,13 @@ with Runtime() as af:
     af.image.sample(shot["path"], x=20, y=20)
     af.image.sample(shot["path"], mode="average", rect={"x": 0, "y": 0, "width": 100, "height": 50})
     af.image.find(shot["path"], "#ff8800", tolerance=12, origin={"x": shot["x"], "y": shot["y"]})
-    af.ocr.read(shot["path"], lang="zh-Hans-CN")
+    af.ocr.read(shot["path"], lang="zh-Hans-CN", scale="auto", rect={x, y, width, height},
+                grayscale=True, contrast=1.3, sharpen=True)
     hit = af.ocr.find("开始", image=shot["path"], origin={"x": shot["x"], "y": shot["y"]})
-    det = af.detect.find(shot["path"], classes=["person", "laptop"], conf=0.25,
+    af.template.capture(image=shot["path"], rect={x, y, width, height}, name="确认按钮")
+    thit = af.template.match("确认按钮", image=shot["path"], rect={x, y, width, height},
+                             origin={"x": shot["x"], "y": shot["y"]}, threshold=0.82)
+    af.detect.find(shot["path"], classes=["person", "laptop"], conf=0.25,
                          origin={"x": shot["x"], "y": shot["y"]})
     hit = af.detect.find(classes="cup", rect={"x": 0, "y": 0, "width": 800, "height": 600})  # live capture
     af.process.start("notepad.exe")              # L2: needs allowlist
@@ -234,14 +244,29 @@ See `af.action_names()` for backend actions. Data-returning methods use camelCas
 
 Color matching: `image.find` matches each channel within `tolerance` (0–255, default 12), finds
 4-connected components, sorts by area descending, `occurrence=N` picks the N-th largest; returns
-`imageX/imageY`, `bbox`, `screenX/screenY`. OCR uses Windows OCR (`lang="zh-Hans-CN"` or `"en-US"`;
-omit for profile languages), matching strips whitespace OCR inserts between CJK characters,
-`regex=True` enables regex, `occurrence` picks the N-th match. Image/OCR methods accept either an
+`imageX/imageY`, `bbox`, `screenX/screenY`. OCR uses Windows OCR by default (`lang="zh-Hans-CN"` or
+`"en-US"`; omit for profile languages) or `backend="rapidocr"`/`"auto"`; matching strips whitespace OCR
+inserts between CJK characters, `regex=True` enables regex, `occurrence` picks the N-th match.
+OCR accepts optional `rect`, `scale` (number or `"auto"`), `grayscale`, `contrast`, `sharpen`,
+`threshold`; returned box coordinates always map back to the original image. Template matching
+(`template.match`) returns `found/count/matches/score/bbox/imageX/imageY`, plus `screenX/screenY`
+with `origin`; use `template.list()` to see saved templates. Image/OCR/template methods accept either an
 image path or a live selector/rect to capture; `ocr.read` includes `boxes`. `detect.find` accepts an
 image path or a live selector/rect, returns `found`, `count`, `model`, and `detections[]`
 (`label`, `score`, `imageX/imageY`, `bbox`; with `origin` also `screenX/screenY` and `screenBbox`);
 `classes` are COCO names/ids (`af.detect.models()` lists labels and cache status). For reusable
 helpers, wrap `detect.find` with a timeout/occurrence loop and then pass the hit to `click_hit`.
+
+## Decision loops and randomized tests
+
+For multi-step UI tasks, separate observation, decision, action and verification instead of burying
+clicks in one script. A minimal reusable implementation is in `examples/decision_loop.py`:
+`run_loop(observe, decide, execute, verify, max_steps=..., max_stuck=...)` returns per-step timing,
+verification outcome, final status and error. `decide` receives a structured state and returns an
+action dict or `None` when the goal is reached; an AI agent can replace the rule-based policy at
+that seam. Verify every action against a **fresh** observation. Use `examples/random_game_benchmark.py`
+(seeded, repeatable) to stress-test state recognition and actions and record completion rate,
+state accuracy, action success rate, latency and failure details.
 
 ## Safety
 
