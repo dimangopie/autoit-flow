@@ -64,21 +64,22 @@ with Runtime() as af:
 ```python
 with Runtime() as af:
     shot = af.screen.shot()
-    af.ocr.read(shot["path"], lang="zh-Hans-CN")
-    af.ocr.find("开始", image=shot["path"], lang="zh-Hans-CN",
+    af.ocr.read(shot["path"])
+    af.ocr.find("开始", image=shot["path"],
                 origin={"x": shot["x"], "y": shot["y"]})
     af.ocr.find(pattern="开始|继续", regex=True, image=shot["path"])
 
     # 小字/低对比度：裁剪区域并放大、预处理
-    read = af.ocr.read(shot["path"], lang="zh-Hans-CN",
+    read = af.ocr.read(shot["path"],
                        rect={"x": 800, "y": 400, "width": 600, "height": 400},
                        scale="auto", grayscale=True, contrast=1.3, sharpen=True)
-    af.ocr.find("确认", image=shot["path"], backend="windows", scale=2)
+    af.ocr.find("确认", image=shot["path"], scale=2)
 ```
 
-- 默认使用 Windows OCR；`backend="rapidocr"` 使用 `rapidocr_onnxruntime`（可选依赖），
-  `backend="auto"` 在已安装时优先 RapidOCR，否则回退 Windows OCR。
-- `lang` 可用 `zh-Hans-CN`、`en-US` 等；省略时使用用户配置。
+- 默认且唯一的内置 OCR 引擎是 RapidOCR（`rapidocr_onnxruntime`，随包安装，使用其内置的
+  PP-OCRv4 中英文 ONNX 模型，不依赖 Windows OCR 语言包）；`backend="rapidocr"` 或不传均使用它，
+  `backend="auto"` 作为兼容别名同样使用它。旧的 `backend="windows"` 已移除。
+- `lang` 参数为兼容旧调用保留，RapidOCR 模型会自动处理中英文，当前忽略该参数。
 - 中文 OCR 常在字间插入空格，匹配会自动忽略空白；`occurrence=N` 选第 N 处。
 - `rect` 限制识别区域；`scale` 为数字或 `"auto"`（小图自动放大，最大边不超过 4096）；
   `grayscale`、`contrast`、`sharpen`、`threshold` 可选。返回的 `lines[]`/`boxes[]` 坐标始终映射回原图。

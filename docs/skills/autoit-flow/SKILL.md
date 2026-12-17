@@ -7,7 +7,7 @@ description: Drive and automate the Windows desktop from Python with the local A
 
 AutoIt Flow is a **Python API library** for Windows desktop automation. `Runtime` exposes
 structured primitives: window control, screenshots, mouse/keyboard, clipboard, process control,
-image color sampling/matching, Windows OCR, and ONNX YOLO object detection. Reuse comes from ordinary **Python functions and
+image color sampling/matching, RapidOCR (PaddleOCR ONNX), and ONNX YOLO object detection. Reuse comes from ordinary **Python functions and
 modules** that you write, import and test.
 
 Use it when you must **operate a GUI**, not when you can call an API directly.
@@ -140,7 +140,6 @@ def find_text(
     text: str,
     *,
     rect: dict[str, int] | None = None,
-    lang: str | None = "zh-Hans-CN",
     occurrence: int = 1,
     timeout_ms: int = 3000,
     interval_ms: int = 250,
@@ -149,7 +148,7 @@ def find_text(
     deadline = time.monotonic() + timeout_ms / 1000
     while True:
         shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
-        hit = af.ocr.find(text, image=shot["path"], lang=lang, occurrence=occurrence,
+        hit = af.ocr.find(text, image=shot["path"], occurrence=occurrence,
                           origin={"x": shot["x"], "y": shot["y"]})
         if hit["found"]:
             return {**hit, "shot": shot}
@@ -227,7 +226,7 @@ with Runtime() as af:
     af.image.sample(shot["path"], x=20, y=20)
     af.image.sample(shot["path"], mode="average", rect={"x": 0, "y": 0, "width": 100, "height": 50})
     af.image.find(shot["path"], "#ff8800", tolerance=12, origin={"x": shot["x"], "y": shot["y"]})
-    af.ocr.read(shot["path"], lang="zh-Hans-CN", scale="auto", rect={x, y, width, height},
+    af.ocr.read(shot["path"], scale="auto", rect={x, y, width, height},
                 grayscale=True, contrast=1.3, sharpen=True)
     hit = af.ocr.find("开始", image=shot["path"], origin={"x": shot["x"], "y": shot["y"]})
     af.template.capture(image=shot["path"], rect={x, y, width, height}, name="确认按钮")
@@ -248,9 +247,10 @@ See `af.action_names()` for backend actions. Data-returning methods use camelCas
 
 Color matching: `image.find` matches each channel within `tolerance` (0–255, default 12), finds
 4-connected components, sorts by area descending, `occurrence=N` picks the N-th largest; returns
-`imageX/imageY`, `bbox`, `screenX/screenY`. OCR uses Windows OCR by default (`lang="zh-Hans-CN"` or
-`"en-US"`; omit for profile languages) or `backend="rapidocr"`/`"auto"`; matching strips whitespace OCR
-inserts between CJK characters, `regex=True` enables regex, `occurrence` picks the N-th match.
+`imageX/imageY`, `bbox`, `screenX/screenY`. OCR uses the bundled RapidOCR (PaddleOCR PP-OCRv4 ONNX)
+engine by default; it handles Chinese/English without Windows OCR language packs. `lang` is accepted for
+compatibility and ignored; matching strips whitespace OCR inserts between CJK characters, `regex=True`
+enables regex, `occurrence` picks the N-th match.
 OCR accepts optional `rect`, `scale` (number or `"auto"`), `grayscale`, `contrast`, `sharpen`,
 `threshold`; returned box coordinates always map back to the original image. Template matching
 (`template.match`) returns `found/count/matches/score/bbox/imageX/imageY`, plus `screenX/screenY`

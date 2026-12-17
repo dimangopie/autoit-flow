@@ -33,7 +33,7 @@ from autoit_flow import Runtime
 with Runtime() as af:
     rect = {"x": 111, "y": 300, "width": 600, "height": 700}
     shot = af.screen.shot(rect=rect)
-    hit = af.ocr.find("点击次数", image=shot["path"], lang="zh-Hans-CN",
+    hit = af.ocr.find("点击次数", image=shot["path"],
                       origin={"x": shot["x"], "y": shot["y"]})
     if hit["found"]:
         af.input.click(hit["screenX"], hit["screenY"])

@@ -48,8 +48,9 @@ with Runtime() as af:
 以及 UIA 只读控件查询、图像颜色、模板匹配、OCR、YOLO 目标检测观察原语（`uia.query`、`image.*`、`template.*`、`ocr.*`、`detect.*`）。
 - 模板匹配支持多尺度 FFT 归一化互相关、阈值/IoU NMS、`rect` 搜索区域和 `origin` 屏幕坐标映射；
   可用 `af.template.capture(...)` 从截图中裁剪保存模板，再用 `af.template.match(...)` 定位。
-- OCR 支持选区裁剪、放大、灰度、对比度、锐化和二值化预处理，提供 `windows`（默认）和 `rapidocr`
-  后端，返回坐标始终映射回原图。
+- OCR 默认使用随包模型 RapidOCR（PaddleOCR PP-OCRv4 ONNX，`rapidocr_onnxruntime`，中英文），
+  支持选区裁剪、放大、灰度、对比度、锐化和二值化预处理，返回坐标始终映射回原图；
+  不再依赖 Windows OCR 语言包或 PowerShell 脚本。
 - 默认检测模型为 YOLO11n（ONNX Runtime，COCO 80 类），没有模型时首次 `detect.find` 自动下载并校验到数据目录 `models/`。
 - `examples/decision_loop.py` 提供最小“观察→决策→执行→验证”循环和 Slay the Spire 2 菜单示例；
   `examples/random_game_benchmark.py` 可运行可复现的随机多局基准，记录完成率、状态识别准确率、

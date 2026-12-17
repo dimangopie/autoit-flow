@@ -1,12 +1,11 @@
-"""Windows.Media.Ocr bridge and OCR text matching."""
+"""RapidOCR (PaddleOCR ONNX) engine and OCR text matching."""
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -16,25 +15,13 @@ from .errors import AfError
 from .image import clamp_rect, load_image, parse_rect
 
 
-def ocr_script_path() -> Path:
-    env = os.environ.get("AF_OCR_SCRIPT")
-    if env:
-        return Path(env).expanduser().resolve()
-    return Path(__file__).resolve().parent / "resources" / "ocr" / "windows-ocr.ps1"
+_RAPIDOCR_ENGINE: Any = None
+_RAPIDOCR_LOCK = threading.Lock()
+_DEFAULT_BACKEND = "rapidocr"
 
 
 def normalize_ocr_text(text: str) -> str:
     return re.sub(r"\s+", "", text)
-
-
-def _parse_json_output(stdout: str) -> Any:
-    text = stdout.lstrip("\ufeff").strip()
-    if not text:
-        raise ValueError("empty OCR output")
-    start = text.find("{")
-    if start < 0:
-        raise ValueError(f"OCR output is not JSON: {text[:200]}")
-    return json.loads(text[start:])
 
 
 def _boxes_from_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -52,53 +39,27 @@ def _boxes_from_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return boxes
 
 
-def _run_windows_ocr(path: str, lang: str | None) -> dict[str, Any]:
-    script = ocr_script_path()
-    if not script.exists():
-        raise AfError("OBSERVE_UNAVAILABLE", f"OCR helper script is missing: {script}")
-    powershell = os.environ.get("AF_POWERSHELL", "powershell.exe")
-    args = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Path", path]
-    if lang:
-        args.extend(["-Lang", lang])
-    stdout = stderr = ""
-    try:
-        proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        stdout, stderr = proc.stdout, proc.stderr
-        if proc.returncode != 0:
-            raise subprocess.CalledProcessError(proc.returncode, args, stdout, stderr)
-    except subprocess.TimeoutExpired as exc:
-        raise AfError("OBSERVE_UNAVAILABLE", "Windows OCR failed: timed out after 30s") from exc
-    except Exception as exc:
-        stdout = getattr(exc, "stdout", stdout) or ""
-        stderr = getattr(exc, "stderr", stderr) or ""
-        detail = (stderr or str(exc) or "OCR failed").replace("\r", "").strip()
-        raise AfError("OBSERVE_UNAVAILABLE", f"Windows OCR failed: {detail[:800]}",
-                      hint="Windows.Media.Ocr requires at least one OCR language pack "
-                           "(Settings > Time & language > Language).",
-                      details={"stderr": detail[:2000]}) from exc
-    try:
-        parsed = _parse_json_output(stdout)
-    except Exception as exc:
-        raise AfError("EXECUTOR_ERROR", f"could not parse OCR output: {exc}",
-                      details={"stderr": stderr[:1000], "stdout": stdout[:1000]}) from exc
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("lines"), list):
-        raise AfError("EXECUTOR_ERROR", 'OCR output is missing "lines"')
-    return parsed
-
-
 def _run_rapidocr(path: str) -> dict[str, Any]:
+    global _RAPIDOCR_ENGINE
     try:
-        from rapidocr_onnxruntime import RapidOCR
+        from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-not-found]
     except Exception as exc:
         raise AfError("OBSERVE_UNAVAILABLE", f"RapidOCR backend is not installed: {exc}",
-                      hint="Install with: pip install rapidocr_onnxruntime") from exc
-    try:
-        engine = RapidOCR()
-        raw, _elapsed = engine(path)
-    except Exception as exc:
-        raise AfError("OBSERVE_UNAVAILABLE", f"RapidOCR failed: {exc}") from exc
-    img = Image.open(path)
+                      hint="Install with: pip install rapidocr-onnxruntime") from exc
+    # RapidOCR loads three ONNX models; reuse one engine per process.
+    with _RAPIDOCR_LOCK:
+        if _RAPIDOCR_ENGINE is None:
+            try:
+                _RAPIDOCR_ENGINE = RapidOCR()
+            except Exception as exc:
+                raise AfError("OBSERVE_UNAVAILABLE", f"RapidOCR initialization failed: {exc}",
+                              hint="Reinstall rapidocr-onnxruntime; its bundled ONNX models may be missing.") from exc
+        try:
+            raw, _elapsed = _RAPIDOCR_ENGINE(path)
+        except Exception as exc:
+            raise AfError("OBSERVE_UNAVAILABLE", f"RapidOCR failed: {exc}") from exc
+    with Image.open(path) as img:
+        width, height = img.size
     lines: list[dict[str, Any]] = []
     for item in raw or []:
         if not item or len(item) < 3:
@@ -113,7 +74,7 @@ def _run_rapidocr(path: str) -> dict[str, Any]:
             "words": [{"text": text, "x": x, "y": y, "width": width, "height": height}],
             "confidence": float(score),
         })
-    return {"lang": "rapidocr", "width": img.width, "height": img.height, "lines": lines}
+    return {"lang": "rapidocr", "width": width, "height": height, "lines": lines}
 
 
 def _resolve_scale(scale: Any, width: int, height: int) -> float:
@@ -129,7 +90,7 @@ def _resolve_scale(scale: Any, width: int, height: int) -> float:
             raise AfError("USAGE_ERROR", "scale must be a number or 'auto'") from exc
     if not (0.1 <= value <= 8.0):
         raise AfError("USAGE_ERROR", "scale must be between 0.1 and 8.0")
-    # Windows.Media.Ocr rejects images whose largest dimension exceeds 4096.
+    # Cap prepared images at 4096 px to bound OCR memory and latency.
     longest = max(width, height) * value
     if longest > 4096:
         value = max(0.1, 4096.0 / max(1, max(width, height)))
@@ -183,15 +144,18 @@ def read_image_text(image: str | Path, lang: str | None = None, *, backend: str 
     """Read text with optional crop, scale and preprocessing.
 
     Coordinates in returned lines/boxes always refer to the original full image.
-    ``backend`` is "windows" (default), "rapidocr", or "auto".
+    The OCR engine is the bundled RapidOCR (PaddleOCR PP-OCRv4 ONNX) model.
+    ``backend`` is "rapidocr" (default) or "auto" (legacy alias); ``lang`` is
+    accepted for API compatibility and ignored by the model backend.
     """
     image = str(image)
     if not image or not Path(image).exists():
         raise AfError("TARGET_NOT_FOUND", f"image file not found: {image}",
                       hint="Pass an existing PNG path, or capture a screenshot first.")
-    selected = (backend or "windows").strip().lower()
-    if selected not in ("windows", "rapidocr", "auto"):
-        raise AfError("USAGE_ERROR", 'backend must be "windows", "rapidocr", or "auto"')
+    selected = (backend or _DEFAULT_BACKEND).strip().lower()
+    if selected not in ("rapidocr", "auto"):
+        raise AfError("USAGE_ERROR", 'backend must be "rapidocr" or "auto"',
+                      hint='Use the default backend or backend="rapidocr"; the Windows OCR backend was removed.')
     try:
         contrast_value = float(contrast)
     except (TypeError, ValueError) as exc:
@@ -208,16 +172,10 @@ def read_image_text(image: str | Path, lang: str | None = None, *, backend: str 
     prep_meta: dict[str, Any] = {}
     temporary = False
     try:
-        chosen = selected
-        if chosen == "auto":
-            try:
-                import rapidocr_onnxruntime  # noqa: F401
-                chosen = "rapidocr"
-            except Exception:
-                chosen = "windows"
+        chosen = "rapidocr"
         prepared, prep_meta, temporary = _prepare_ocr_image(
             image, rect, scale, grayscale, contrast_value, sharpen, threshold, chosen)
-        raw = _run_rapidocr(prepared) if chosen == "rapidocr" else _run_windows_ocr(prepared, lang)
+        raw = _run_rapidocr(prepared)
     finally:
         if temporary:
             try:

@@ -101,13 +101,12 @@ class OCRPreprocessTests(unittest.TestCase):
     def test_preprocess_and_map_coordinates_back_to_original(self):
         calls = {}
 
-        def fake_ocr(path, lang):
+        def fake_ocr(path):
             from PIL import Image
 
             with Image.open(path) as im:
                 calls["size"] = im.size
                 calls["mode"] = im.mode
-            calls["lang"] = lang
             return {
                 "lang": "zh-Hans-CN",
                 "width": 80,
@@ -121,7 +120,7 @@ class OCRPreprocessTests(unittest.TestCase):
                 }],
             }
 
-        with mock.patch.object(ocr_module, "_run_windows_ocr", side_effect=fake_ocr):
+        with mock.patch.object(ocr_module, "_run_rapidocr", side_effect=fake_ocr):
             result = ocr_module.read_image_text(
                 str(self.image), "zh-Hans-CN", rect={"x": 20, "y": 10, "width": 40, "height": 20},
                 scale=2, grayscale=True, contrast=1.2, sharpen=True, threshold=128)
@@ -130,7 +129,7 @@ class OCRPreprocessTests(unittest.TestCase):
         self.assertEqual(calls["mode"], "L")
         self.assertEqual(result["width"], 100)
         self.assertEqual(result["height"], 50)
-        self.assertEqual(result["backend"], "windows")
+        self.assertEqual(result["backend"], "rapidocr")
         self.assertEqual(result["preprocess"]["rect"], {"x": 20, "y": 10, "width": 40, "height": 20})
         self.assertEqual(result["preprocess"]["scale"], 2.0)
         word = result["lines"][0]["words"][0]
@@ -139,7 +138,7 @@ class OCRPreprocessTests(unittest.TestCase):
         self.assertEqual(result["text"], "文本")
 
     def test_ocr_find_occurrence_and_screen_origin(self):
-        def fake_ocr(path, lang):
+        def fake_ocr(path):
             return {
                 "lang": "en-US",
                 "width": 100,
@@ -153,7 +152,7 @@ class OCRPreprocessTests(unittest.TestCase):
                 }],
             }
 
-        with mock.patch.object(ocr_module, "_run_windows_ocr", side_effect=fake_ocr):
+        with mock.patch.object(ocr_module, "_run_rapidocr", side_effect=fake_ocr):
             first = ocr_module.read_image_text(str(self.image), "en-US")
             from autoit_flow.ocr import find_ocr_matches
             matches = find_ocr_matches(first, "Start")
@@ -170,6 +169,11 @@ class OCRPreprocessTests(unittest.TestCase):
         self.assertTrue(hit["found"])
         self.assertEqual(hit["total"], 2)
         self.assertEqual((hit["screenX"], hit["screenY"]), (1065.0, 2015.0))
+
+    def test_windows_backend_is_removed(self):
+        with self.assertRaises(Exception) as cm:
+            ocr_module.read_image_text(str(self.image), backend="windows")
+        self.assertEqual(getattr(cm.exception, "code", None), "USAGE_ERROR")
 
 
 if __name__ == "__main__":

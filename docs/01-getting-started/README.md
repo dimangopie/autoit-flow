@@ -8,7 +8,6 @@
 - Python >= 3.10
 - AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe` 和
   `C:\Program Files (x86)\AutoIt3\AutoIt3.exe`；也可以用 `AF_AUTOIT` 或配置项 `config.autoItPath` 指定）
-- PowerShell（用于 Windows OCR 适配器）
 
 ## 2. 安装
 
@@ -18,7 +17,9 @@
 python -m pip install -e .
 ```
 
-依赖为 Pillow、numpy、onnxruntime；AutoIt 脚本与 OCR 脚本随 Python 包一起安装，无需单独构建。
+依赖为 Pillow、numpy、onnxruntime、rapidocr-onnxruntime；AutoIt 脚本随 Python 包一起安装，
+RapidOCR 的 PP-OCRv4 ONNX 模型已包含在 `rapidocr-onnxruntime` 包内，无需额外下载 Windows OCR 语言包，
+无需单独构建。
 数据目录默认是 `%APPDATA%\autoit-flow\`，可用环境变量 `AF_HOME` 覆盖。目录中包含 `config.json`、
 `traces/`、`templates/`、`models/`、`screenshots/`、`logs/`。
 
@@ -33,7 +34,7 @@ with Runtime() as af:
     shot = af.screen.shot()
     print(shot["path"], shot["x"], shot["y"])
     print(af.image.info(shot["path"]))
-    print(af.ocr.read(shot["path"], lang="zh-Hans-CN"))
+    print(af.ocr.read(shot["path"]))
     print(af.detect.find(shot["path"], classes=["person", "laptop"],
                          origin={"x": shot["x"], "y": shot["y"]}))
 ```
@@ -41,7 +42,7 @@ with Runtime() as af:
 - `Runtime()` 按需创建 AutoIt 执行器；`with` 退出时自动关闭，不会留下后台服务。
 - `windows.list(visible_only=True)` 返回可见窗口（标题、进程、位置、大小）。
 - `screen.shot()` 返回 PNG 路径和截图在屏幕上的 origin（`x,y`），坐标均为物理像素（150% DPI 时通常是 1.5 倍）。
-- `image.info` 读取图片尺寸；`ocr.read` 用 Windows OCR 识别文字，没有文字也返回正常结果。
+- `image.info` 读取图片尺寸；`ocr.read` 用内置 RapidOCR 模型识别中英文文字，没有文字也返回正常结果。
 - `detect.find` 用本地 YOLO11n（ONNX Runtime，COCO 80 类）做目标检测；首次调用若 `models/` 下没有模型会自动下载约
   10.9 MB 的权重并校验，之后复用本地缓存。默认模型不擅长识别通用 UI 按钮，按钮/文本仍优先用控件树、OCR、颜色。
 
@@ -54,7 +55,7 @@ from autoit_flow import Runtime
 
 with Runtime() as af:
     shot = af.screen.shot()
-    hit = af.ocr.find("开始", image=shot["path"], lang="zh-Hans-CN",
+    hit = af.ocr.find("开始", image=shot["path"],
                       origin={"x": shot["x"], "y": shot["y"]})
     if hit["found"]:
         af.input.click(hit["screenX"], hit["screenY"])
@@ -67,7 +68,7 @@ from autoit_flow import Runtime
 from examples.reusable_functions import click_text
 
 with Runtime() as af:
-    hit = click_text(af, "开始", lang="zh-Hans-CN")
+    hit = click_text(af, "开始")
     print(hit["screenX"], hit["screenY"])
 ```
 
@@ -90,7 +91,7 @@ with Runtime() as af:
 - **ImportError: autoit_flow**：确认用 `pip install -e .` 安装，或把 `src` 加入 `PYTHONPATH`。
 - **找不到 AutoIt**：检查 AutoIt v3 安装路径，或设置 `AF_AUTOIT` / `config.autoItPath`。
 - **点击位置偏了**：检查截图 origin 与 DPI；所有坐标都是物理像素，全屏截图通常是 `0,0,2560,1600`。
-- **OCR 找不到游戏文字**：艺术字体/滤镜场景 OCR 可能失效，改用颜色定位或视觉兜底（见第 02、04 章）。
+- **OCR 找不到游戏文字**：艺术字体/滤镜场景 OCR 仍可能失效，改用颜色定位、模板匹配或视觉兜底（见第 02、04 章）。
 - **首次检测调用很慢**：首次 `detect.find` 需要下载模型；可用 `af.detect.models()` 查看缓存状态，或手动传入已有 `.onnx` 路径。
 
 下一步：[02 API 与观察](<../02-commands/README.md>)。

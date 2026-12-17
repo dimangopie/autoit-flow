@@ -44,7 +44,7 @@
 | 游戏 | 操作与结果 |
 | --- | --- |
 | **Slay the Spire 2**（Steam 2868840） | 窗口标题 `Slay the Spire 2`，OCR 主菜单识别出「单人模式 / 多人模式 / 时间线 / 设置 / 百科大全 / 退出」。`af flow run click-text --input text=单人模式` 点击 (1026,1013)，OCR 复核进入模式选择页（「标准模式」「每日」「极速」「自定模式」）。trace `95d833d5-b2ad-40de-8fa8-1f1e734f77d5`。截图 `spire2-01.png`、`spire2-02-single.png`。 |
-| **Cuphead**（Steam 268910） | CRT 风格标题与菜单。`af ocr read` 在标题界面返回 0 行；按 Enter 后菜单（开始/设置/DLC/退出）OCR 仍为 0 行，说明 Windows OCR 对艺术字体/滤镜较弱；用代理自身视觉定位 (1193,620) 点击，再按 `z` 进入存档页，OCR 识别出「新游」等片段。截图 `cuphead-01.png` ~ `cuphead-04.png`。 |
+| **Cuphead**（Steam 268910） | CRT 风格标题与菜单。旧版 Windows OCR 在标题界面返回 0 行；按 Enter 后菜单（开始/设置/DLC/退出）OCR 仍为 0 行，说明 OCR 对艺术字体/滤镜较弱；用代理自身视觉定位 (1193,620) 点击，再按 `z` 进入存档页，OCR 识别出「新游」等片段。当前默认已切换为 RapidOCR，可重新验证艺术字体场景。截图 `cuphead-01.png` ~ `cuphead-04.png`。 |
 | **Balatro**（Steam 2379780） | 通过 Steam 启动后一直停在加载进度条（>60s），OCR 0 行；超时后结束进程。属于游戏启动环境问题，未进入可测试界面。 |
 | **Brotato**（Steam 1942280） | Steam `-applaunch` 未拉起进程；直接启动 `Brotato.exe` 后短暂出现 1284×767 窗口随后退出，未能完成界面测试。 |
 
@@ -81,7 +81,7 @@ python -m unittest discover -s tests/python -v   # 11 passed
   `region-color` / `region-text` 验证了“选区截图 + 颜色/文本”这条用户强调的路径。
 - 上表中的“选区截图 + 颜色/文本”路径即 `examples/reusable_functions.py` 中 `find_color` /
   `find_text` 等函数的原型；复用方式改为 Python 函数组合。
-- 当前限制：Windows OCR 对游戏艺术字体/滤镜识别较弱，需要代理视觉、模板匹配或 YOLO 检测兜底；
+- 当前限制：OCR（无论 Windows OCR 还是 RapidOCR）对游戏艺术字体/滤镜都可能识别较弱，需要代理视觉、模板匹配或 YOLO 检测兜底；
   游戏中定制渲染 UI 不一定能通过 OCR 文本命中。
 - 后续建议：模板匹配/检测模型、OCR 预处理（放大/阈值）、按窗口捕获与重试等待；测试时注意 DPI 与
   窗口位置（物理像素坐标、截图 origin）。

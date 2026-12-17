@@ -26,7 +26,7 @@ from .executor import ExecutorClient, default_dispatch_script
 from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 
 class RequestContext:
@@ -306,6 +306,21 @@ class Runtime:
                        "details": {"onnxruntime": detect_ok,
                                    "modelsDir": str(self.paths["modelsDir"]),
                                    "models": self._detector.models()["models"]}})
+        try:
+            import importlib.metadata as importlib_metadata
+            from rapidocr_onnxruntime import RapidOCR  # noqa: F401
+            try:
+                ocr_version = importlib_metadata.version("rapidocr-onnxruntime")
+            except Exception:
+                ocr_version = "unknown"
+            ocr_ok = True
+            ocr_message = f"RapidOCR available: rapidocr-onnxruntime {ocr_version} (bundled PP-OCRv4 ONNX models)"
+        except Exception as exc:
+            ocr_ok = False
+            ocr_message = f"RapidOCR not available: {exc}"
+        checks.append({"name": "ocr", "ok": ocr_ok, "message": ocr_message,
+                       "details": {"rapidocr": ocr_ok, "backend": "rapidocr",
+                                   "models": "bundled"}})
         checks.append({"name": "runtime", "ok": True, "message": "runtime object ready (no daemon)",
                        "details": {"version": self.version, "python": self.python_version,
                                    "startedAt": self.started_at}})

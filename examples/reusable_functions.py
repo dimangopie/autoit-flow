@@ -30,7 +30,7 @@ def find_text(
         af: The runtime to drive.
         text: Visible text to find.
         rect: Optional screen region ``{x, y, width, height}`` to restrict capture.
-        lang: Windows OCR language tag; ``None`` uses the profile languages.
+        lang: Kept for API compatibility; RapidOCR handles Chinese/English and ignores it.
         occurrence: Which match to return when the text occurs more than once.
         timeout_ms: Total time to keep observing before failing.
         interval_ms: Delay between observations.
