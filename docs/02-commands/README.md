@@ -17,7 +17,7 @@ with Runtime() as af:
   `af.traces.recent()`、`af.traces.show(trace_id)` 排查。
 - 路径建议使用绝对路径；坐标和截图均为**物理屏幕像素**。
 - 选择器通用参数：`hwnd`、`process`/`process_name`、`title`、`class_name`/`class_`、`index`。
-  完整方法清单可通过 `af.action_names()` 查看（共 50 个动作），协议细节见 [实现契约](../reference/CONTRACTS.md)。
+  完整方法清单可通过 `af.action_names()` 查看，协议细节见 [实现契约](../reference/CONTRACTS.md)。
 
 ## 2. 常用命名空间
 
@@ -29,6 +29,7 @@ with Runtime() as af:
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | 需要 L2 白名单放行 |
 | `wait` | `af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=10000)` | 等待窗口/文件/进程状态 |
 | `clipboard` | `af.clipboard.set("hello")` / `af.clipboard.get()` | 剪贴板文本 |
+| `detect` | `af.detect.find(classes="person")` / `af.detect.models()` | YOLO 目标检测（首次调用自动下载模型） |
 | `traces` | `af.traces.recent()` / `af.traces.show("...")` | 查看执行历史 |
 | `config` | `af.config.get()` / `af.config.set({"defaultTimeoutMs": 5000})` | 查看/修改配置与权限 |
 
@@ -71,7 +72,41 @@ with Runtime() as af:
 - `ocr.read` 返回 `lines[]` 与 `boxes[]`（每行文本框），可以据此计算相对偏移。
 - 艺术字体、游戏滤镜、图标场景 OCR 可能识别不出文字，此时改用颜色、视觉或检测模型。
 
-### 3.3 选区截图与参数传递
+### 3.3 YOLO 目标检测
+
+```python
+with Runtime() as af:
+    shot = af.screen.shot()
+    result = af.detect.find(
+        shot["path"],
+        classes=["person", "laptop"],   # 省略或 None 表示全部 COCO 类
+        conf=0.25,
+        origin={"x": shot["x"], "y": shot["y"]},
+    )
+    if result["found"]:
+        best = result["detections"][0]
+        af.input.click(best["screenX"], best["screenY"])
+
+    # 没有现成图片时，可直接按窗口/区域截图再检测
+    af.detect.find(classes="cup", rect={"x": 0, "y": 0, "width": 800, "height": 600})
+    print(af.detect.models())           # 查看模型路径、大小、是否已缓存
+```
+
+- `detect.find(image=None, *, classes=None, model=None, conf=None, iou=None, max_results=None, rect=None, origin=None, ...)`：
+  默认使用 `yolo11n`（YOLO11n ONNX，COCO 80 类），在 `onnxruntime` CPU 上推理；`classes` 可传类名、类 id、
+  逗号分隔字符串或列表，未知类名抛 `USAGE_ERROR`。
+- 首次使用且 `models/` 下没有模型时，会从模型清单地址自动下载到 `<数据目录>/models/yolo11n.onnx`，
+  校验 SHA-256 与大小后原子写入；首次调用需要等待下载（约 10.9 MB，网络慢时可能较久），之后命中本地缓存。
+  `model` 也可传本机已有的 `.onnx` 路径（当前按 COCO 标签解码）。
+- 返回 `width`、`height`、`model`、`found`、`count`、`detections[]`；每个检测项包含 `classId`、`label`、`score`、
+  `imageX/imageY`、`bbox`。传 `origin` 后还会补 `screenX/screenY`、`screenBbox`、`x/y`，可直接传给点击/拖拽。
+- `detect.all(...)` 等价于不限制 `classes` 的 `detect.find(...)`；`detect.models()` 列出已知模型及本地缓存状态，
+  不会触发下载。默认阈值可在 `config.detect` 中设置（`model`、`conf`、`iou`、`maxResults`）。
+- 默认模型是通用目标检测模型，擅长 COCO 物体（人、车、杯子、电脑等）；按钮/图标类通用 UI 识别仍应优先用窗口/控件树、
+  OCR、颜色匹配或 Agent 自身看截图。`af.observe(withDetect=True)` 可把检测结果并入观察快照。
+- 未检测到目标时 `found=false`、`detections=[]`，不会抛错；模型下载失败抛 `MODEL_DOWNLOAD_ERROR`，推理失败抛 `DETECT_ERROR`。
+
+### 3.4 选区截图与参数传递
 
 ```python
 with Runtime() as af:
@@ -83,12 +118,12 @@ with Runtime() as af:
 ```
 
 把这两段封装为可复用函数即可：定位函数返回命中结果（含 `screenX/screenY`），调用方将其作为参数传给点击函数，例如
-`examples/reusable_functions.py` 提供的 `find_color` / `click_color`、`find_text` / `click_text`；
+`examples/reusable_functions.py` 提供的 `find_color` / `click_color`、`find_text` / `click_text`、`find_detection`；
 `automation/` 下的函数应使用语义参数，通过参数与返回值组合调用。
 
 ## 4. 观察优先，坐标兜底
 
-不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、后续的 YOLO/模板检测）
+不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、YOLO 检测、后续的模板检测）
 在运行时给出 `screenX/screenY`，再传给点击/拖拽。这样窗口移动、分辨率或 DPI 变化时函数仍然可用；
 只有确实无法被观察识别的目标（例如唯一的自绘游戏按钮）才使用坐标兜底，并把坐标限制在最小的辅助函数中。
 完整规范见 [Agent skill](../skills/autoit-flow/SKILL.md)。

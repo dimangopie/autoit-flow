@@ -17,7 +17,7 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 
 ## 2. Skill 的核心原则
 
-1. **观察优先，坐标兜底**：窗口/控件、OCR 文本、颜色匹配、检测模型（规划中）与 Agent 视觉优先；
+1. **观察优先，坐标兜底**：窗口/控件、OCR 文本、颜色匹配、YOLO 目标检测与 Agent 视觉优先；
    不要硬编码屏幕坐标。
 2. **用 Python 函数复用**：重复步骤写成 `automation/` 下的有类型、单职责函数；没有流程引擎，
    不要使用 `af.flows`、YAML flow pack、`flow.run` 或 `flow.call`。
@@ -29,8 +29,9 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 
 ## 3. Agent 工作循环
 
-1. **See**：`af.windows.list(visible_only=True)`、`af.screen.shot()`、`af.ocr.read(...)`、`af.windows.tree(...)`。
-2. **Decide**：用 OCR/颜色/selector/检测确定目标并取得屏幕坐标。
+1. **See**：`af.windows.list(visible_only=True)`、`af.screen.shot()`、`af.ocr.read(...)`、`af.windows.tree(...)`、
+   `af.detect.find(...)`（COCO 物体）。
+2. **Decide**：用 OCR/颜色/selector/检测确定目标并取得屏幕坐标；通用 UI 按钮/文本优先 OCR/控件，物体目标用 `detect`。
 3. **Act**：`af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)`。
 4. **Verify**：再次截图或 OCR，确认状态变化。
 5. **Reuse**：任务重复时，把成功步骤写成规范函数（定位函数、动作函数、验证函数），放到

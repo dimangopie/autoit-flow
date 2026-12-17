@@ -54,12 +54,26 @@
 
 ```powershell
 $env:PYTHONPATH="src"
-python -m unittest discover -s tests/python -v   # 4 passed
+python -m unittest discover -s tests/python -v   # 11 passed
 ```
 
-覆盖：配置与轨迹 API、Runtime 不暴露流程 API/动作、合成 PNG 的图像信息/取色/连通域查找。
+覆盖：配置与轨迹 API、Runtime 不暴露流程 API/动作、合成 PNG 的图像信息/取色/连通域查找，
+以及 YOLO11n 的模型下载校验、预处理、NMS/融合输出解码和本地模型真实推理（`test_detection.py`）。
 真实桌面场景（网页、Photoshop、Steam 游戏）的验证结果保留在
 上文，后续可在交互式会话中用 Python Runtime 重跑。
+
+## 5. YOLO 检测模型验证（2026-12-17）
+
+- 默认模型：`https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.onnx`，
+  大小 10,930,182 字节，SHA-256 `634279b40c07c6391472c51ad45b81ebc48706a9a1fe72dd3396322acd0c053b`。
+- 真实推理：`Runtime.detect.find("artifacts/tmp/bus.jpg", classes=["person", "bus"], conf=0.25)`
+  返回 5 个检测（bus 0.9399，bbox 16,228,782×506；person 4 个），`found=true`。
+- 首次自动下载：在空数据目录调用 `detect.find(... classes="bus", conf=0.5)`，首次用 124.8 秒下载并校验成功
+  （`model.downloaded=true`），第二次命中缓存（`downloaded=false`）。
+- 自动化测试：`test_detection.py` 覆盖本地 HTTP 下载与哈希失败清理、letterbox 预处理、标准/融合输出解码与
+  class-aware NMS、模型清单不触发下载；集成测试使用本地缓存的 `yolo11n.onnx` 验证 `detect.find` 检出 bus/person。
+- 限制：当前默认模型是 COCO 80 类通用目标检测，不是 UI 元素专项权重，不支持文本提示/开放词表描述检测
+  （`detect.desc` 会返回 `OBSERVE_UNAVAILABLE`）；真实桌面场景中的检测效果仍可补充测试。
 
 ## 结论与观察
 

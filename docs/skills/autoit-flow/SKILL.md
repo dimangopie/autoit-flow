@@ -1,13 +1,13 @@
 ---
 name: autoit-flow
-description: Drive and automate the Windows desktop from Python with the local AutoIt Flow library — observe windows/screenshots, click/type, capture and OCR text, sample/find colors, and write reusable Python automation functions. Use when a task requires operating GUI apps (games, Photoshop, browsers, installers) or building, testing and reusing Python automation code. Import autoit_flow.Runtime from Python and organize reusable helpers as functions that exchange data through arguments and return values.
+description: Drive and automate the Windows desktop from Python with the local AutoIt Flow library — observe windows/screenshots, click/type, capture and OCR text, sample/find colors, detect COCO objects with YOLO, and write reusable Python automation functions. Use when a task requires operating GUI apps (games, Photoshop, browsers, installers) or building, testing and reusing Python automation code. Import autoit_flow.Runtime from Python and organize reusable helpers as functions that exchange data through arguments and return values.
 ---
 
 # AutoIt Flow — Agent Playbook
 
 AutoIt Flow is a **Python API library** for Windows desktop automation. `Runtime` exposes
 structured primitives: window control, screenshots, mouse/keyboard, clipboard, process control,
-image color sampling/matching, and Windows OCR. Reuse comes from ordinary **Python functions and
+image color sampling/matching, Windows OCR, and ONNX YOLO object detection. Reuse comes from ordinary **Python functions and
 modules** that you write, import and test.
 
 Use it when you must **operate a GUI**, not when you can call an API directly.
@@ -30,9 +30,10 @@ screenshots are **physical screen pixels** (DPI-aware).
 ## Core loop
 
 1. **See**: `af.windows.list(visible_only=True)`, `af.screen.shot()`, `af.windows.tree(...)`,
-   `af.ocr.read(path)`, `af.image.info(path)`.
+   `af.ocr.read(path)`, `af.image.info(path)`, `af.detect.find(path, classes=...)`.
 2. **Decide**: locate targets with an **observation model first** — window/control tree, OCR text,
-   color matching, or your own view of a screenshot when a target is custom-drawn. Never hardcode
+   color matching, YOLO COCO object detection, or your own view of a screenshot when a target is
+   custom-drawn. Never hardcode
    coordinates by default.
 3. **Act**: activate the window if needed (`af.windows.activate(process="...")`), then
    `af.input.click(...)`, `af.input.key(...)`, `af.input.type(...)`, `af.input.drag(...)`,
@@ -54,7 +55,12 @@ produce coordinates at run time**:
    over a pixel position.
 3. **Color/region** — `image.sample` / `image.find` for swatches, highlights, progress bars and
    solid UI regions. Use a capture `rect` to limit the search area.
-4. **Your own vision** — inspect `af.screen.shot()` yourself for icon-only, stylized or custom-drawn
+4. **YOLO object detection** — `detect.find` for COCO objects (person, car, cup, laptop, ...) and
+   screen targets that color/OCR cannot distinguish; pass `classes=[...]` to narrow results and
+   `conf` / `iou` to tune. The default `yolo11n` model auto-downloads (~10.9 MB) on first use.
+   This is closed-vocabulary COCO detection, not text-prompted UI detection: there is no
+   `detect.desc` / open-vocabulary prompt API. It is not reliable for generic UI buttons.
+5. **Your own vision** — inspect `af.screen.shot()` yourself for icon-only, stylized or custom-drawn
    UI that OCR/color cannot separate, then encode the successful observation in a locator function.
 
 Only fall back to literal coordinates when no observation can identify the target. When you must,
@@ -216,6 +222,9 @@ with Runtime() as af:
     af.image.find(shot["path"], "#ff8800", tolerance=12, origin={"x": shot["x"], "y": shot["y"]})
     af.ocr.read(shot["path"], lang="zh-Hans-CN")
     hit = af.ocr.find("开始", image=shot["path"], origin={"x": shot["x"], "y": shot["y"]})
+    det = af.detect.find(shot["path"], classes=["person", "laptop"], conf=0.25,
+                         origin={"x": shot["x"], "y": shot["y"]})
+    hit = af.detect.find(classes="cup", rect={"x": 0, "y": 0, "width": 800, "height": 600})  # live capture
     af.process.start("notepad.exe")              # L2: needs allowlist
     af.config.allow_l2("notepad.exe")            # only when the human asks
 ```
@@ -228,7 +237,11 @@ Color matching: `image.find` matches each channel within `tolerance` (0–255, d
 `imageX/imageY`, `bbox`, `screenX/screenY`. OCR uses Windows OCR (`lang="zh-Hans-CN"` or `"en-US"`;
 omit for profile languages), matching strips whitespace OCR inserts between CJK characters,
 `regex=True` enables regex, `occurrence` picks the N-th match. Image/OCR methods accept either an
-image path or a live selector/rect to capture; `ocr.read` includes `boxes`.
+image path or a live selector/rect to capture; `ocr.read` includes `boxes`. `detect.find` accepts an
+image path or a live selector/rect, returns `found`, `count`, `model`, and `detections[]`
+(`label`, `score`, `imageX/imageY`, `bbox`; with `origin` also `screenX/screenY` and `screenBbox`);
+`classes` are COCO names/ids (`af.detect.models()` lists labels and cache status). For reusable
+helpers, wrap `detect.find` with a timeout/occurrence loop and then pass the hit to `click_hit`.
 
 ## Safety
 

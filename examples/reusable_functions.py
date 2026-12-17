@@ -118,6 +118,72 @@ def click_color(af: Runtime, color: str, **kwargs: Any) -> dict[str, Any]:
     return click_hit(af, find_color(af, color, **kwargs))
 
 
+def find_detection(
+    af: Runtime,
+    classes: str | list[str] | None = None,
+    *,
+    rect: dict[str, int] | None = None,
+    model: str | None = None,
+    conf: float = 0.25,
+    iou: float = 0.45,
+    occurrence: int = 1,
+    timeout_ms: int = 3000,
+    interval_ms: int = 250,
+) -> dict[str, Any]:
+    """Locate a YOLO detection hit and return the selected detection as a clickable hit.
+
+    Args:
+        af: The runtime to drive.
+        classes: COCO class name(s) or id(s); ``None`` detects all classes.
+        rect: Optional screen region ``{x, y, width, height}`` to restrict capture.
+        model: Optional model name (default ``yolo11n``) or an existing ``.onnx`` path.
+        conf: Minimum confidence.
+        iou: NMS IoU threshold.
+        occurrence: Which detection (1-based, highest confidence first) to return.
+        timeout_ms: Total time to keep observing before failing.
+        interval_ms: Delay between observations.
+
+    Returns:
+        The selected detection dictionary with ``found=True`` and ``screenX/screenY``.
+
+    Raises:
+        AfError: ``TARGET_NOT_FOUND`` when no detection appears before timeout.
+    """
+    if occurrence < 1:
+        raise AfError("USAGE_ERROR", "occurrence must be >= 1")
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
+        result = af.detect.find(
+            shot["path"],
+            classes=classes,
+            model=model,
+            conf=conf,
+            iou=iou,
+            origin={"x": shot["x"], "y": shot["y"]},
+        )
+        detections = sorted(result["detections"], key=lambda item: item["score"], reverse=True)
+        if len(detections) >= occurrence:
+            hit = dict(detections[occurrence - 1])
+            hit["found"] = True
+            hit["image"] = shot["path"]
+            hit["model"] = result["model"]
+            return hit
+        if time.monotonic() >= deadline:
+            raise AfError(
+                "TARGET_NOT_FOUND",
+                f'No detection matching classes={classes!r} within {timeout_ms} ms',
+                hint="Inspect the screenshot or lower conf / widen rect.",
+                details={"classes": classes, "rect": rect, "conf": conf, "timeoutMs": timeout_ms},
+            )
+        time.sleep(interval_ms / 1000)
+
+
+def click_detection(af: Runtime, classes: str | list[str] | None = None, **kwargs: Any) -> dict[str, Any]:
+    """Find a detection, pass the returned hit to click_hit, and return that hit."""
+    return click_hit(af, find_detection(af, classes, **kwargs))
+
+
 def click_text_in_region(
     af: Runtime,
     text: str,

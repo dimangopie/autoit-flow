@@ -10,6 +10,7 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 | `src/autoit_flow/runtime.py` | `Runtime` 对象、命名空间 API、生命周期、按需创建 AutoIt 执行器、轨迹记录 |
 | `src/autoit_flow/handlers.py` | 窗口/进程/输入/屏幕/等待等动作处理函数与公共观察入口 |
 | `src/autoit_flow/image.py`、`ocr.py` | 图像信息/取色/连通域查找与 Windows OCR 适配 |
+| `src/autoit_flow/detect.py` | YOLO11n ONNX 模型下载/缓存、预处理、推理与 NMS 解码 |
 | `src/autoit_flow/selector.py`、`permissions.py` | 选择器解析、窗口匹配、L2 权限白名单 |
 | `src/autoit_flow/config.py`、`traces.py`、`errors.py` | 配置、轨迹、`AfError` 错误模型 |
 | `src/autoit_flow/executor.py`、`au3/**` | AutoIt 执行器客户端与随包分发的 `.au3` 脚本 |
@@ -21,15 +22,16 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 - 入口：`from autoit_flow import Runtime`。`Runtime(data_dir=..., autoit_path=..., config=...)`
   支持 `with` 上下文；退出时关闭执行器并结束等待事件。
 - 公共命名空间：`windows`、`process`、`screen`、`cursor`、`input`、`clipboard`、`wait`、
-  `image`、`ocr`、`config`、`traces`（别名 `trace`），以及
+  `image`、`ocr`、`detect`、`config`、`traces`（别名 `trace`），以及
   `doctor()`、`observe(...)`、`ping()`、`call(action, args)`。
 - 所有返回值为可 JSON 序列化的 Python 数据，字段名使用 camelCase：
   `screen.shot` → `{ path, x, y, width, height, ... }`；`ocr.find` → `{ found, x, y, screenX,
   screenY, bbox, matches, ... }`；`image.find` → `{ found, imageX, imageY, screenX, screenY, bbox,
-  matchedComponent, ... }`。
+  matchedComponent, ... }`；`detect.find` → `{ width, height, model, found, count, detections[] }`。
 - 错误统一抛出 `AfError(code, message, hint?, details?)`。错误码：`USAGE_ERROR`、
    `TARGET_NOT_FOUND`、`TARGET_NOT_UNIQUE`、`TIMEOUT`、`NEEDS_APPROVAL`、
-   `CONFIG_ERROR`、`EXECUTOR_ERROR`、`OBSERVE_UNAVAILABLE`、`INTERNAL_ERROR`。
+   `CONFIG_ERROR`、`EXECUTOR_ERROR`、`OBSERVE_UNAVAILABLE`、`MODEL_DOWNLOAD_ERROR`、
+   `DETECT_ERROR`、`DEPENDENCY_ERROR`、`INTERNAL_ERROR`。
 - 每个动作写入 `<数据目录>/traces/`；`Runtime.last_trace_id` 指向最近一次调用，
   `traces.recent(limit)` 与 `traces.show(trace_id)` 读取。
 
@@ -38,7 +40,8 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 数据目录由 `AF_HOME` 决定，缺省 `%APPDATA%\autoit-flow`。包含：
 
 - `config.json`：用户配置（超时、AutoIt 路径、OCR 语言、权限白名单等）。
-- `traces/`、`screenshots/`、`logs/`、`templates/`、`models/`：运行产物与预留目录。
+- `traces/`、`screenshots/`、`logs/`、`templates/`、`models/`：运行产物与预留目录；
+  `models/` 缓存自动下载的 YOLO ONNX 权重（下载时先写 `.part` 临时文件，校验后原子替换）。
 
 ## 4. AutoIt 执行器协议
 

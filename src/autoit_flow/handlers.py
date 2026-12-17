@@ -653,8 +653,31 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
         ctx.warn("UIA observation is not implemented in this build; uia field omitted.")
     if _opt_bool(args.get("withOcr")):
         ctx.warn("OCR observation snapshot is not implemented; call Runtime.ocr.read()/find() instead.")
-    if _opt_bool(args.get("withDetect")) or args.get("detectDesc"):
-        ctx.warn("YOLO detection is not available in this build; elements field omitted.")
+    if args.get("detectDesc"):
+        ctx.warn("Open-vocabulary detectDesc is not implemented; use Runtime.detect.find(classes=[...]) instead.")
+    if _opt_bool(args.get("withDetect")):
+        try:
+            shot = snapshot.get("screenshot")
+            if isinstance(shot, dict) and shot.get("path"):
+                detect_image = str(shot["path"])
+                detect_origin = None
+                if "x" in shot and "y" in shot:
+                    detect_origin = {"x": float(shot["x"]), "y": float(shot["y"])}
+            else:
+                detect_image, detect_origin = _capture_if_needed(args, ctx)
+            observe_detect = ((ctx.config().get("observe") or {}).get("detect") or {})
+            detect_args = {
+                "conf": observe_detect.get("minConf", 0.3),
+                "iou": observe_detect.get("nmsIou", 0.45),
+                "maxResults": observe_detect.get("maxResults", 50),
+            }
+            if args.get("detectClasses") is not None:
+                detect_args["classes"] = args.get("detectClasses")
+            detected = _run_detection(ctx, detect_image, detect_origin, detect_args)
+            snapshot["detections"] = detected["detections"]
+            snapshot["detectModel"] = detected["model"]
+        except Exception as exc:
+            ctx.warn(f"withDetect failed: {exc}")
     tpl = args.get("withTemplates")
     if (isinstance(tpl, str) and tpl) or (isinstance(tpl, (list, tuple)) and tpl):
         ctx.warn("Template matching is not available in this build; templates field omitted.")
@@ -811,6 +834,55 @@ def ocr_find(args: dict[str, Any], ctx) -> dict[str, Any]:
     return base
 
 
+def _run_detection(ctx, image: str, origin: dict[str, float] | None,
+                   args: dict[str, Any]) -> dict[str, Any]:
+    classes = args.get("classes")
+    if isinstance(classes, str) and not classes.strip():
+        classes = None
+    conf = args.get("conf", args.get("confidence", args.get("minConf")))
+    iou = args.get("iou", args.get("nmsIou"))
+    max_results = args.get("maxResults", args.get("max_results"))
+    result = ctx.runtime._detector.find(
+        image,
+        model=args.get("model") if isinstance(args.get("model"), str) else None,
+        classes=classes,
+        conf=_opt_number(conf, "conf"),
+        iou=_opt_number(iou, "iou"),
+        max_results=int(_opt_number(max_results, "maxResults")) if max_results is not None else None,
+    )
+    out: dict[str, Any] = {"image": image}
+    if origin:
+        out["origin"] = origin
+    out.update(result)
+    for det in out["detections"]:
+        if origin:
+            bbox = det["bbox"]
+            det["screenBbox"] = {"x": origin["x"] + bbox["x"], "y": origin["y"] + bbox["y"],
+                                 "width": bbox["width"], "height": bbox["height"]}
+            det["screenX"] = origin["x"] + det["imageX"]
+            det["screenY"] = origin["y"] + det["imageY"]
+            det["x"], det["y"] = det["screenX"], det["screenY"]
+        else:
+            det["x"], det["y"] = det["imageX"], det["imageY"]
+    return out
+
+
+def detect_find(args: dict[str, Any], ctx) -> dict[str, Any]:
+    image, cap_origin = _capture_if_needed(args, ctx)
+    origin = _vision_origin(args) or cap_origin
+    return _run_detection(ctx, image, origin, args)
+
+
+def detect_models(args: dict[str, Any], ctx) -> dict[str, Any]:
+    return ctx.runtime._detector.models()
+
+
+def detect_desc_unavailable(command: str, _args: dict[str, Any] | None = None, _ctx=None):
+    raise AfError("OBSERVE_UNAVAILABLE",
+                  f"{command} (open-vocabulary detection) is not available in this build",
+                  hint="Use Runtime.detect.find(classes=[...]) with a YOLO COCO class, or Runtime.ocr for text.")
+
+
 def register_core_handlers(runtime) -> None:
     handlers = {
         "system.ping": system_ping,
@@ -840,8 +912,10 @@ def register_core_handlers(runtime) -> None:
         "clipboard.set": clipboard_set,
         "wait.for": wait_for,
         "observe": observe,
-        "detect.all": lambda a, c: _observe_unavailable("detect.all", a, c),
-        "detect.desc": lambda a, c: _observe_unavailable("detect.desc", a, c),
+        "detect.all": detect_find,
+        "detect.find": detect_find,
+        "detect.models": detect_models,
+        "detect.desc": detect_desc_unavailable,
         "template.list": lambda a, c: _observe_unavailable("template.list", a, c),
         "template.capture": lambda a, c: _observe_unavailable("template.capture", a, c),
         "template.match": lambda a, c: _observe_unavailable("template.match", a, c),

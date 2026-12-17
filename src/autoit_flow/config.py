@@ -63,6 +63,7 @@ def default_config() -> dict[str, Any]:
     return {
         "defaultTimeoutMs": 10000,
         "permissions": {"l2Allowlist": []},
+        "detect": {"model": "yolo11n", "conf": 0.25, "iou": 0.45, "maxResults": 100},
         "observe": {
             "uia": {"enabled": True, "view": "control", "maxDepth": 8, "maxNodes": 500, "timeoutMs": 3000},
             "ocr": {"enabled": False},
@@ -109,7 +110,7 @@ def _assert_known_keys(patch: Any, template: Any, prefix: str = "") -> None:
 def _validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
     if not _is_plain_dict(cfg):
         raise AfError("CONFIG_ERROR", "Config must be a JSON object")
-    allowed = {"autoItPath", "executorScript", "defaultTimeoutMs", "permissions", "observe"}
+    allowed = {"autoItPath", "executorScript", "defaultTimeoutMs", "permissions", "detect", "observe"}
     unknown = [k for k in cfg if k not in allowed]
     if unknown:
         raise AfError("CONFIG_ERROR", f"Unknown config keys: {', '.join(unknown)}")
@@ -125,6 +126,18 @@ def _validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
         raise AfError("CONFIG_ERROR", "autoItPath must be a non-empty string when provided")
     if "executorScript" in cfg and (not isinstance(cfg["executorScript"], str) or not cfg["executorScript"].strip()):
         raise AfError("CONFIG_ERROR", "executorScript must be a non-empty string when provided")
+    detect = cfg.get("detect")
+    if not _is_plain_dict(detect):
+        raise AfError("CONFIG_ERROR", "detect must be an object")
+    if not isinstance(detect.get("model"), str) or not detect["model"].strip():
+        raise AfError("CONFIG_ERROR", "detect.model must be a non-empty string")
+    for key, low, high in (("conf", 0.0, 1.0), ("iou", 0.0, 1.0)):
+        value = detect.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not (low <= float(value) <= high):
+            raise AfError("CONFIG_ERROR", f"detect.{key} must be a number between {low} and {high}")
+    max_results = detect.get("maxResults")
+    if isinstance(max_results, bool) or not isinstance(max_results, int) or not (1 <= max_results <= 500):
+        raise AfError("CONFIG_ERROR", "detect.maxResults must be an integer between 1 and 500")
     return cfg
 
 

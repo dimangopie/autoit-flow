@@ -39,7 +39,32 @@ with Runtime() as af:
         af.input.click(hit["screenX"], hit["screenY"])
 ```
 
-## 3. Make them reusable functions
+## 3. Region screenshot → YOLO detection → click
+
+```python
+from autoit_flow import Runtime
+
+with Runtime() as af:
+    rect = {"x": 0, "y": 0, "width": 1280, "height": 720}
+    shot = af.screen.shot(rect=rect)
+    result = af.detect.find(
+        shot["path"],
+        classes=["person", "laptop", "cup"],
+        conf=0.25,
+        origin={"x": shot["x"], "y": shot["y"]},
+    )
+    if result["found"]:
+        best = max(result["detections"], key=lambda item: item["score"])
+        af.input.click(best["screenX"], best["screenY"])
+    else:
+        print("not found", shot["path"])
+```
+
+`classes` 使用 COCO 80 类名称（`af.detect.models()` 可查看标签与模型缓存状态）；省略表示全部类。
+`conf`、`iou`、`maxResults` 可调；首次调用会自动下载 `yolo11n.onnx`（约 10.9 MB）。
+通用 UI 按钮/文本不在 COCO 类中，优先用 OCR、颜色或控件树；这个模型适合画面中的物体目标和自定义绘制目标。
+
+## 4. Make them reusable functions
 
 ```python
 import time
@@ -74,7 +99,7 @@ def click_color(af: Runtime, color: str, **kwargs) -> dict:
 Copy `examples/reusable_functions.py` into your project as a starting module, then add app helpers
 that call these functions.
 
-## 4. Pass data with function arguments
+## 5. Pass data with function arguments
 
 Store a locator's result in a variable and pass it to the next function as an argument:
 
@@ -100,18 +125,18 @@ Guidelines for composed code:
   failed postcondition raises with a clear error instead of silently continuing.
 - Do not introduce an implicit artifact chain or runner: pass ordinary Python values directly.
 
-## 5. From exploration to tested code
+## 6. From exploration to tested code
 
 1. Explore interactively with a small Python script and print JSON after each step.
 2. Inspect `af.screen.shot()["path"]`, `af.traces.show(af.last_trace_id)`, `af.ocr.read(...)`,
-   `af.image.sample(...)`; identify targets with OCR/color/selector.
+   `af.image.sample(...)`, `af.detect.find(...)`; identify targets with OCR/color/selector/detection.
 3. Extract repeated patterns into typed functions under `automation/`; parameterize text, color,
    selector, rect, tolerance and occurrence instead of copying coordinates.
 4. Unit-test pure transforms and locator behavior with synthetic PNGs or a fake Runtime.
 5. Run the composed script on the real app; verify postconditions by observing again.
 6. Record prerequisites, tested screen resolution/DPI and side effects in docstrings or a README.
 
-## 6. Checklist
+## 7. Checklist
 
 - No hidden state; pass values as function arguments.
 - No hard-coded coordinates unless isolated as a documented fallback.

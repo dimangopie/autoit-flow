@@ -20,12 +20,13 @@ from .config import (
     resolve_autoit_path,
     update_config,
 )
+from .detect import DetectionEngine
 from .errors import AfError
 from .executor import ExecutorClient, default_dispatch_script
 from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 
 class RequestContext:
@@ -80,6 +81,7 @@ class Runtime:
         self._handlers: dict[str, Any] = {}
         if config:
             update_config(self.data_dir, config)
+        self._detector = DetectionEngine(self)
         self.trace_store = TraceStore(self.data_dir)
         register_core_handlers(self)
         register_vision_handlers(self)
@@ -92,6 +94,7 @@ class Runtime:
         self.wait = WaitAPI(self)
         self.image = ImageAPI(self)
         self.ocr = OcrAPI(self)
+        self.detect = DetectAPI(self)
         self.config = ConfigAPI(self)
         self.traces = TracesAPI(self)
         self.trace = self.traces
@@ -101,6 +104,7 @@ class Runtime:
 
     def close(self) -> None:
         self._stop_event.set()
+        self._detector.close()
         if self._executor is not None:
             self._executor.close()
             self._executor = None
@@ -211,6 +215,7 @@ class Runtime:
             "with_templates": "withTemplates", "max_nodes": "maxNodes",
             "title_regex": "titleRegex", "class_": "class",
             "screenshot_output": "screenshotOutput", "detect_desc": "detectDesc",
+            "detect_classes": "detectClasses",
         }
         args: dict[str, Any] = {}
         for key, value in kwargs.items():
@@ -286,6 +291,17 @@ class Runtime:
                        "message": (f"Executor script present: {dispatch}" if script_ok
                                    else f"Executor script missing: {dispatch}"),
                        "details": {"path": str(dispatch)}})
+        try:
+            import onnxruntime as ort
+            detect_ok = True
+            detect_message = f"onnxruntime available: {ort.__version__} (CPUExecutionProvider)"
+        except Exception as exc:
+            detect_ok = False
+            detect_message = f"onnxruntime not available: {exc}"
+        checks.append({"name": "detect", "ok": detect_ok, "message": detect_message,
+                       "details": {"onnxruntime": detect_ok,
+                                   "modelsDir": str(self.paths["modelsDir"]),
+                                   "models": self._detector.models()["models"]}})
         checks.append({"name": "runtime", "ok": True, "message": "runtime object ready (no daemon)",
                        "details": {"version": self.version, "python": self.python_version,
                                    "startedAt": self.started_at}})
@@ -615,6 +631,47 @@ class OcrAPI:
         if origin is not None:
             args["origin"] = origin
         return self._rt.call("ocr.find", args)
+
+
+class DetectAPI:
+    """ONNX Runtime YOLO detection. The first call downloads the model if needed."""
+
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def find(self, image: str | None = None, *, classes: Any = None, model: str | None = None,
+             conf: float | None = None, confidence: float | None = None, min_conf: float | None = None,
+             iou: float | None = None, nms_iou: float | None = None,
+             max_results: int | None = None, rect: Any = None, origin: Any = None,
+             **kwargs: Any) -> dict[str, Any]:
+        args = _selector_args(kwargs)
+        if image is not None:
+            args["image"] = str(image)
+        if classes is not None:
+            args["classes"] = classes
+        if model is not None:
+            args["model"] = model
+        threshold = conf if conf is not None else (confidence if confidence is not None else min_conf)
+        if threshold is not None:
+            args["conf"] = threshold
+        overlap = iou if iou is not None else nms_iou
+        if overlap is not None:
+            args["iou"] = overlap
+        if max_results is not None:
+            args["maxResults"] = max_results
+        if rect is not None:
+            args["rect"] = rect
+        if origin is not None:
+            args["origin"] = origin
+        return self._rt.call("detect.find", args)
+
+    def all(self, image: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        """Detect all COCO classes (or the classes passed explicitly)."""
+        return self.find(image, **kwargs)
+
+    def models(self) -> dict[str, Any]:
+        """List known detection models and whether each file is cached locally."""
+        return self._rt.call("detect.models", {})
 
 
 class ConfigAPI:

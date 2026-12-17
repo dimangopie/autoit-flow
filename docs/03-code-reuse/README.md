@@ -14,7 +14,7 @@ AutoIt Flow **不提供流程引擎**：没有 YAML/JSON flow pack，也没有 `
 ```
 automation/
   __init__.py
-  common.py        # find_text / click_text / find_color / click_color / verify_*
+  common.py        # find_text / click_text / find_color / click_color / find_detection / verify_*
   yourapp.py       # 基于 common 的应用函数
 scripts/
   do_task.py       # 组合函数完成一次任务
@@ -52,7 +52,7 @@ with Runtime() as af:
     assert find_text(af, "已保存", timeout_ms=5000)["found"]
 ```
 
-选区截图 + 颜色 / 选区截图 + 文本的完整可复用实现见
+选区截图 + 颜色 / 选区截图 + 文本 / 目标检测的完整可复用实现见
 [函数配方](../skills/autoit-flow/references/function-cookbook.md)。函数之间不引入任何隐式数据链：
 需要的数据由调用方保存在变量中，再作为参数显式传给下一个函数。
 
