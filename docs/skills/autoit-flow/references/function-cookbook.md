@@ -1,8 +1,8 @@
 # Function cookbook (AutoIt Flow)
 
 All examples use the Python library: `pip install -e .`, then `from autoit_flow import Runtime`.
-There is no flow engine: reuse comes from ordinary Python functions, and data moves between them
-through **arguments and return values**.
+Reuse comes from ordinary Python functions, and data moves between them through **arguments and
+return values**.
 
 Build every locator from an observation model so it survives resolution/DPI changes, window moves
 and theme changes. Function inputs should be semantic (`text`, `color`, `selector`, `rect`,
@@ -113,8 +113,7 @@ Guidelines for composed code:
 
 ## 6. Checklist
 
-- No `af.flows`, no YAML/JSON flow packs, no `flow.run`.
-- No hidden artifact chain; pass values as function arguments.
+- No hidden state; pass values as function arguments.
 - No hard-coded coordinates unless isolated as a documented fallback.
 - Retries use a deadline and observation, not fixed `sleep` for readiness.
 - Every side-effecting helper returns evidence or verifies its result.

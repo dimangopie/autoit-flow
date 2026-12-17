@@ -1,15 +1,14 @@
 ---
 name: autoit-flow
-description: Drive and automate the Windows desktop from Python with the local AutoIt Flow library — observe windows/screenshots, click/type, capture and OCR text, sample/find colors, and write reusable Python automation functions. Use when a task requires operating GUI apps (games, Photoshop, browsers, installers), or when you need to build/test/reuse Python automation code. There is no CLI or YAML flow engine; import autoit_flow.Runtime from Python and organize reusable helpers as functions that exchange data through arguments and return values.
+description: Drive and automate the Windows desktop from Python with the local AutoIt Flow library — observe windows/screenshots, click/type, capture and OCR text, sample/find colors, and write reusable Python automation functions. Use when a task requires operating GUI apps (games, Photoshop, browsers, installers) or building, testing and reusing Python automation code. Import autoit_flow.Runtime from Python and organize reusable helpers as functions that exchange data through arguments and return values.
 ---
 
 # AutoIt Flow — Agent Playbook
 
-AutoIt Flow is a **Python API library** for Windows desktop automation. It exposes structured
-primitives: window control, screenshots, mouse/keyboard, OCR, image color sampling/matching. There
-is **no daemon, no CLI, and no YAML flow engine**. Reuse comes from
-ordinary **Python functions and modules**: locate helpers, action helpers and composed functions
-that you write, import and test.
+AutoIt Flow is a **Python API library** for Windows desktop automation. `Runtime` exposes
+structured primitives: window control, screenshots, mouse/keyboard, clipboard, process control,
+image color sampling/matching, and Windows OCR. Reuse comes from ordinary **Python functions and
+modules** that you write, import and test.
 
 Use it when you must **operate a GUI**, not when you can call an API directly.
 
@@ -33,7 +32,8 @@ screenshots are **physical screen pixels** (DPI-aware).
 1. **See**: `af.windows.list(visible_only=True)`, `af.screen.shot()`, `af.windows.tree(...)`,
    `af.ocr.read(path)`, `af.image.info(path)`.
 2. **Decide**: locate targets with an **observation model first** — window/control tree, OCR text,
-   color matching, or a detector/your vision when available. Never hardcode coordinates by default.
+   color matching, or your own view of a screenshot when a target is custom-drawn. Never hardcode
+   coordinates by default.
 3. **Act**: activate the window if needed (`af.windows.activate(process="...")`), then
    `af.input.click(...)`, `af.input.key(...)`, `af.input.type(...)`, `af.input.drag(...)`,
    `af.input.set_text(...)`.
@@ -54,17 +54,17 @@ produce coordinates at run time**:
    over a pixel position.
 3. **Color/region** — `image.sample` / `image.find` for swatches, highlights, progress bars and
    solid UI regions. Use a capture `rect` to limit the search area.
-4. **Detectors/your vision** — template/YOLO detection when available, and your own screenshot
-   vision for icon-only, stylized or custom-drawn UI that OCR/color cannot separate.
+4. **Your own vision** — inspect `af.screen.shot()` yourself for icon-only, stylized or custom-drawn
+   UI that OCR/color cannot separate, then encode the successful observation in a locator function.
 
 Only fall back to literal coordinates when no observation can identify the target. When you must,
 verify with a fresh screenshot, keep the coordinate in the smallest possible helper, derive it
 relative to a window/anchor when possible, and document the tested resolution and DPI.
 
-## Writing reusable automation code (replaces flows)
+## Writing reusable automation code
 
-When a sequence is repeated, rare to explain, or shared across scripts, **write Python functions in
-a module** — never a YAML/JSON flow pack and never `af.flows` (the flow engine does not exist).
+When a sequence is repeated, hard to explain, or shared across scripts, **write Python functions
+in a module**.
 
 ### Module layout
 
@@ -103,9 +103,9 @@ short sequence of function calls with explicit arguments.
    `af.input.click(hit["screenX"], hit["screenY"])`); never recompute them from a screenshot in the
    caller. Data moves between functions only through arguments and return values.
 6. **Compose instead of copy-paste**: `click_text` calls `find_text` and passes its hit to
-   `click_hit`; a task script calls
-   `click_text`, then `verify_text`, then `click_color`; share pure data transforms (color math,
-   rectangle offsets, parsing) as plain functions that unit tests can call.
+   `click_hit`; a task script calls `click_text`, then `verify_text`, then `click_color`; share pure
+   data transforms (color math, rectangle offsets, parsing) as plain functions that unit tests can
+   call.
 7. **Verify every side-effecting helper** (or return enough for the caller to verify). Raise when
    the postcondition is missing; don't print "done" without checking.
 8. **No hidden global state**, no secrets/tokens in code. Use `with Runtime() as af:` for lifecycle.
@@ -120,8 +120,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
-from autoit_flow import Runtime
-from autoit_flow.errors import AfError
+from autoit_flow import AfError, Runtime
 
 def find_text(
     af: Runtime,
@@ -160,19 +159,41 @@ A complete copyable version is in `examples/reusable_functions.py` in the reposi
 
 ```python
 from autoit_flow import Runtime
-from automation.common import click_text, find_color, find_text
+from automation.common import click_hit, click_text, find_color, find_text
 
 with Runtime() as af:
     af.windows.activate(process="YourApp.exe")
     click_text(af, "设置")
     hit = find_color(af, "#3498db", rect={"x": 800, "y": 450, "width": 500, "height": 300}, tolerance=4)
-    af.input.click(hit["screenX"], hit["screenY"])
+    click_hit(af, hit)
     # verify: observe again after acting
     assert find_text(af, "已保存", timeout_ms=5000)["found"]
 ```
 
 Test helpers in isolation (fake `Runtime` or synthetic PNGs) and test the composed script on the
 real app. On failure inspect `af.traces.recent()` / `af.traces.show(id)` and the last screenshot.
+
+## Passing data between functions
+
+Pass values through normal function arguments and return values:
+
+- `screen.shot()` returns `{ path, x, y, width, height }` where `(x,y)` is the screen position of
+  the image's top-left pixel. Keep it in a local variable and pass what the next function needs
+  (`image=shot["path"]`, `origin={"x": shot["x"], "y": shot["y"]}`).
+- `image.*` and `ocr.*` work in **image pixels**; pass `origin={"x": shot["x"], "y": shot["y"]}`
+  when you need **screen** coords. `image.find` returns `screenX/screenY` (alias `x/y`);
+  `ocr.find` returns `screenX/screenY` (`x/y`).
+- **Region → text → click**: `shot = af.screen.shot(rect=...)`; `hit = af.ocr.find("确定",
+  image=shot["path"], origin=...)`; `click_hit(af, hit)` (or `af.input.click(hit["screenX"],
+  hit["screenY"])`).
+- **Region → color → click**: `shot = af.screen.shot(rect=...)`; `hit = af.image.find(shot["path"],
+  "#3498db", tolerance=4, origin=...)`; `click_hit(af, hit)`.
+- **Color → assert/branch**: `sample = af.image.sample(...)`; compare `sample["hex"]` to confirm a
+  selection/highlight.
+- **OCR line → field extraction**: `read = af.ocr.read(...)` gives `boxes[]`; pass `read` to a
+  pure function that computes offsets or line centers.
+- **Reuse**: package the above as Python functions in `automation/`; pass locator results as
+  arguments to action/verification functions.
 
 ## API cheat sheet
 
@@ -202,39 +223,18 @@ with Runtime() as af:
 See `af.action_names()` for backend actions. Data-returning methods use camelCase keys (`screenX`,
 `found`, `path`, `imageX`, ...).
 
-Safety: `process.start` / `process.kill` are L2 and require the target in
-`permissions.l2Allowlist` (human-configured). Do **not** self-approve L2; if you get
-`NEEDS_APPROVAL`, ask the user to allow the executable. Do not close/kill unrelated apps.
-Read-only observation, clicks, keys, OCR and image operations do not need approval.
-
-## Passing data between functions
-
-Pass values through normal function arguments and return values — there is no implicit artifact
-chain, runner, or DSL:
-
-- `screen.shot()` returns `{ path, x, y, width, height }` where `(x,y)` is the screen position of
-  the image's top-left pixel. Keep it in a local variable and pass what the next function needs
-  (`image=shot["path"]`, `origin={"x": shot["x"], "y": shot["y"]}`).
-- `image.*` and `ocr.*` work in **image pixels**; pass `origin={"x": shot["x"], "y": shot["y"]}`
-  when you need **screen** coords. `image.find` returns `screenX/screenY` (alias `x/y`);
-  `ocr.find` returns `screenX/screenY` (`x/y`).
-- **Region → text → click**: `shot = af.screen.shot(rect=...)`; `hit = af.ocr.find("确定",
-  image=shot["path"], origin=...)`; `click_hit(af, hit)` (or `af.input.click(hit["screenX"],
-  hit["screenY"])`).
-- **Region → color → click**: `shot = af.screen.shot(rect=...)`; `hit = af.image.find(shot["path"],
-  "#3498db", tolerance=4, origin=...)`; `click_hit(af, hit)`.
-- **Color → assert/branch**: `sample = af.image.sample(...)`; compare `sample["hex"]` to confirm a
-  selection/highlight.
-- **OCR line → field extraction**: `read = af.ocr.read(...)` gives `boxes[]`; pass `read` to a
-  pure function that computes offsets or line centers.
-- **Reuse**: package the above as Python functions in `automation/`; pass locator results as
-  arguments to action/verification functions.
-
 Color matching: `image.find` matches each channel within `tolerance` (0–255, default 12), finds
 4-connected components, sorts by area descending, `occurrence=N` picks the N-th largest; returns
 `imageX/imageY`, `bbox`, `screenX/screenY`. OCR uses Windows OCR (`lang="zh-Hans-CN"` or `"en-US"`;
 omit for profile languages), matching strips whitespace OCR inserts between CJK characters,
 `regex=True` enables regex, `occurrence` picks the N-th match. Image/OCR methods accept either an
 image path or a live selector/rect to capture; `ocr.read` includes `boxes`.
+
+## Safety
+
+`process.start` / `process.kill` are L2 and require the target in `permissions.l2Allowlist`
+(human-configured). Do **not** self-approve L2; if you get `NEEDS_APPROVAL`, ask the user to allow
+the executable. Do not close/kill unrelated apps. Read-only observation, clicks, keys, OCR and image
+operations do not need approval.
 
 More recipes: `references/function-cookbook.md` in this skill folder.
