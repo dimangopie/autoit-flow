@@ -38,11 +38,13 @@ with Runtime() as af:
         af.input.click(found["screenX"], found["screenY"])
 ```
 
-环境要求：Windows、Python >= 3.10、AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe`
+环境要求：Windows 10/11 x64（仅支持 Windows）、Python 3.10–3.12（依赖 `rapidocr-onnxruntime` 限制 `<3.13`）、AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe`
 与 `C:\Program Files (x86)\AutoIt3\AutoIt3.exe`，可用 `AF_AUTOIT` 或配置项 `config.autoItPath` 覆盖）。
 运行时数据在 `%APPDATA%\autoit-flow\`（可用 `AF_HOME` 覆盖）。
 发布 wheel 随包携带 Microsoft Visual C++ 2015-2022 x64 运行库 DLL（`vcruntime140` / `msvcp140` 系列），
 导入 `autoit_flow` 时自动从包内加载，目标机器无需额外安装 VC++ Redistributable；Windows 10/11 自带 UCRT。
+wheel 标记为 `py3-none-win_amd64`（Windows x64 专用）。另提供便携发布包，内含嵌入式 Python、依赖、
+AutoIt、YOLO 模型与 Agent skill，解压即可使用，见 `release/` 下的 `autoit-flow-portable-*-win64.zip`。
 
 ## 当前状态
 

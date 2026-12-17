@@ -5,7 +5,7 @@
 ## 1. 准备环境
 
 - Windows 10/11
-- Python >= 3.10
+- Python 3.10–3.12（仅支持 Windows x64；上限来自 `rapidocr-onnxruntime` 的 `<3.13` 限制）
 - AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe` 和
   `C:\Program Files (x86)\AutoIt3\AutoIt3.exe`；也可以用 `AF_AUTOIT` 或配置项 `config.autoItPath` 指定）
 
@@ -24,6 +24,28 @@ wheel 已随包携带 Microsoft Visual C++ 2015-2022 x64 运行库（vcruntime14
 导入库时自动以 app-local 方式加载，因此目标机器不需要预装 VC++ Redistributable。
 数据目录默认是 `%APPDATA%\autoit-flow\`，可用环境变量 `AF_HOME` 覆盖。目录中包含 `config.json`、
 `traces/`、`templates/`、`models/`、`screenshots/`、`logs/`。
+
+### 便携发布包（可选）
+
+没有预装 Python/AutoIt/模型时，可解压 `release/autoit-flow-portable-<version>-win64.zip` 到任意目录，
+使用包内 `python\python.exe` 运行脚本（`run.cmd your_script.py` 等价）。包内已包含：
+
+- 嵌入式 Python 3.10 x64 与全部第三方依赖
+- `autoit\AutoIt3.exe` 与 `autoit\Include\` 标准 UDF 库
+- `data\models\yolo11n.onnx`
+- `skill\autoit-flow\` Agent skill
+- 启动时自动设置 `AF_HOME` 到便携目录、`AF_AUTOIT` 到包内 AutoIt 的 `sitecustomize.py`
+
+详情见压缩包内 `PORTABLE-README.md`。
+需要重新构建时，在 Windows 上安装 Python 3.10 x64 与 AutoIt v3，确保
+`artifacts\tmp\yolo11n.onnx` 存在后运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_portable.ps1
+```
+
+脚本会把 wheel、嵌入式 Python、全部依赖、AutoIt（含 Include）、YOLO 模型、文档、
+skill 和示例打包到 `release\autoit-flow-portable-<version>-win64.zip`。
 
 ## 3. 第一次操作
 

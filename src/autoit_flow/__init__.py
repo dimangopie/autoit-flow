@@ -8,4 +8,4 @@ from .errors import AfError
 from .runtime import Runtime
 
 __all__ = ["Runtime", "AfError", "__version__"]
-__version__ = "0.4.2"
+__version__ = "0.4.3"

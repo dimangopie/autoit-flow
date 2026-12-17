@@ -26,7 +26,7 @@ from .executor import ExecutorClient, default_dispatch_script
 from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 
 
 class RequestContext:
