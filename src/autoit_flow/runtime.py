@@ -23,14 +23,13 @@ from .config import (
 from .errors import AfError
 from .executor import ExecutorClient, default_dispatch_script
 from .handlers import register_core_handlers, register_vision_handlers
-from .flows import register_flow_handlers
 from .traces import TraceStore, summarize_trace_data
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 class RequestContext:
-    """Per-call context passed to command handlers and flow steps."""
+    """Per-call context passed to command handlers."""
 
     def __init__(self, runtime: "Runtime", trace_id: str):
         self.runtime = runtime
@@ -62,8 +61,8 @@ class RequestContext:
 class Runtime:
     """An AutoIt Flow runtime.
 
-    The runtime object itself owns configuration, the AutoIt executor, traces and
-    the flow store. There is no daemon process, HTTP server or CLI dependency.
+    The runtime object itself owns configuration, the AutoIt executor and
+    traces. There is no daemon process, HTTP server or CLI dependency.
     """
 
     def __init__(self, *, data_dir: str | Path | None = None, autoit_path: str | None = None,
@@ -84,7 +83,6 @@ class Runtime:
         self.trace_store = TraceStore(self.data_dir)
         register_core_handlers(self)
         register_vision_handlers(self)
-        register_flow_handlers(self)
         self.windows = WindowsAPI(self)
         self.process = ProcessAPI(self)
         self.screen = ScreenAPI(self)
@@ -95,8 +93,6 @@ class Runtime:
         self.image = ImageAPI(self)
         self.ocr = OcrAPI(self)
         self.config = ConfigAPI(self)
-        self.flows = FlowAPI(self)
-        self.flow = self.flows
         self.traces = TracesAPI(self)
         self.trace = self.traces
         self.last_trace_id: str | None = None
@@ -652,53 +648,6 @@ class ConfigAPI:
             if isinstance(entry, str) and entry.strip() and entry.strip() not in allowlist:
                 allowlist.append(entry.strip())
         return self.set({"permissions": {"l2Allowlist": allowlist}})
-
-
-class FlowAPI:
-    def __init__(self, runtime: Runtime):
-        self._rt = runtime
-
-    def list(self, status: str | None = None, tags: list[str] | None = None) -> dict[str, Any]:
-        args: dict[str, Any] = {}
-        if status is not None:
-            args["status"] = status
-        if tags is not None:
-            args["tags"] = tags
-        return self._rt.call("flow.list", args)
-
-    def show(self, flow_id: str) -> dict[str, Any]:
-        return self._rt.call("flow.show", {"id": flow_id})
-
-    def validate(self, target: str) -> dict[str, Any]:
-        return self._rt.call("flow.validate", {"path": target})
-
-    def save(self, path: str | Path, *, force: bool = False, draft: bool = False) -> dict[str, Any]:
-        return self._rt.call("flow.save", {"dir": str(path), "force": force, "draft": draft})
-
-    def import_pack(self, file: str | Path, *, force: bool = False) -> dict[str, Any]:
-        return self._rt.call("flow.import", {"file": str(file), "force": force})
-
-    def export(self, flow_id: str, output: str | Path | None = None) -> dict[str, Any]:
-        args: dict[str, Any] = {"id": flow_id}
-        if output is not None:
-            args["output"] = str(output)
-        return self._rt.call("flow.export", args)
-
-    def delete(self, flow_id: str) -> dict[str, Any]:
-        return self._rt.call("flow.delete", {"id": flow_id})
-
-    def run(self, flow_id: str, inputs: dict[str, Any] | None = None, *, dry_run: bool = False,
-            **input_values: Any) -> dict[str, Any]:
-        merged: dict[str, Any] = {}
-        if inputs is not None:
-            if not isinstance(inputs, dict):
-                raise AfError("FLOW_INVALID", "inputs must be a dict")
-            merged.update(inputs)
-        merged.update(input_values)
-        return self._rt.call("flow.run", {"id": flow_id, "inputs": merged, "dryRun": dry_run})
-
-    def dry_run(self, flow_id: str, inputs: dict[str, Any] | None = None, **input_values: Any) -> dict[str, Any]:
-        return self.run(flow_id, inputs, dry_run=True, **input_values)
 
 
 class TracesAPI:

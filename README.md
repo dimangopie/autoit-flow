@@ -1,19 +1,20 @@
 # AutoIt Flow
 
-让 AI / Python 程序通过 **结构化观察 + 受控原子动作 + 可沉淀流程** 可靠地操作 Windows 桌面。
+让 AI / Python 程序通过 **结构化观察 + 受控原子动作 + 可复用 Python 代码** 可靠地操作 Windows 桌面。
 
-这是一个 **Python API 库**，对外不提供 CLI。`Runtime` 对象直接持有配置、AutoIt 执行器、轨迹与流程库，没有常驻 daemon、HTTP 服务或命令行进程。
+这是一个 **Python API 库**，对外不提供 CLI，也没有 YAML 流程引擎。`Runtime` 对象直接持有配置、AutoIt 执行器与轨迹；重复操作写成规范的 Python 函数/模块来复用。
 
 ## 使用说明
 
 文档入口是 [docs/README.md](docs/README.md)：
 
-- [01 快速开始](docs/01-getting-started/README.md)：安装、首次运行、第一个流程
+- [01 快速开始](docs/01-getting-started/README.md)：安装、首次运行、第一个可复用函数
 - [02 API 与观察](docs/02-commands/README.md)：Runtime Python API、窗口/输入命令、颜色与 OCR 观察原语
-- [03 流程](docs/03-flows/README.md)：流程包结构、`flow.call` 复用、示例流程
+- [03 代码与函数复用](docs/03-code-reuse/README.md)：函数规范、模块组织与管道组合
 - [04 Agent 使用](docs/04-agent/README.md)：Agent 工作循环与 skill 使用方式
-- [Agent skill](docs/skills/autoit-flow/SKILL.md)：随项目发行的完整 playbook
-- [管道配方](docs/skills/autoit-flow/references/pipeline-cookbook.md)：OCR/颜色/选区/复用配方
+- [Agent skill](docs/skills/autoit-flow/SKILL.md)：随项目发行的完整 playbook（含编写规范）
+- [管道配方](docs/skills/autoit-flow/references/pipeline-cookbook.md)：OCR/颜色/选区/函数复用配方
+- [示例函数](examples/reusable_pipeline.py)：可直接复制的定位/点击 helper
 - [实现契约](docs/reference/CONTRACTS.md)：模块接口与协议（开发者参考）
 - [测试报告](docs/testing/TEST-REPORT.md)：真实场景验证记录
 - [项目规划](PLAN.md)
@@ -34,7 +35,7 @@ with Runtime() as af:
     found = af.ocr.find("开始", image=shot["path"], lang="zh-Hans-CN",
                         origin={"x": shot["x"], "y": shot["y"]})
     if found["found"]:
-        af.input.click(found["x"], found["y"])
+        af.input.click(found["screenX"], found["screenY"])
 ```
 
 环境要求：Windows、Python >= 3.10、AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe`
@@ -43,5 +44,7 @@ with Runtime() as af:
 
 ## 当前状态
 
-已实现 Python Runtime API、AutoIt 执行器（窗口/截图/输入/剪贴板/进程/控件）、权限与轨迹、流程包执行与复用，
-以及图像颜色与 Windows OCR 观察原语（`image.*`、`ocr.*`）。YOLO/模板检测、UIA 查询、Web 配置与 MCP 接入尚在规划中。
+已实现 Python Runtime API、AutoIt 执行器（窗口/截图/输入/剪贴板/进程/控件）、权限与轨迹，
+以及图像颜色与 Windows OCR 观察原语（`image.*`、`ocr.*`）。重复操作通过 `automation/` 下的
+Python 函数复用（见 `examples/reusable_pipeline.py` 与 Agent skill）。流程引擎已移除。
+YOLO/模板检测、UIA 查询、Web 配置与 MCP 接入尚在规划中。

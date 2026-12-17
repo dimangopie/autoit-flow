@@ -28,7 +28,6 @@ def get_paths(data_dir: str | Path | None = None) -> dict[str, Path]:
         "dataDir": root,
         "configFile": root / "config.json",
         "tracesDir": root / "traces",
-        "flowsDir": root / "flows",
         "templatesDir": root / "templates",
         "modelsDir": root / "models",
         "logsDir": root / "logs",
@@ -39,7 +38,7 @@ def get_paths(data_dir: str | Path | None = None) -> dict[str, Path]:
 
 def ensure_data_dirs(data_dir: str | Path | None = None) -> dict[str, Path]:
     paths = get_paths(data_dir)
-    for key in ("dataDir", "tracesDir", "flowsDir", "templatesDir", "modelsDir", "logsDir", "screenshotsDir", "tmpDir"):
+    for key in ("dataDir", "tracesDir", "templatesDir", "modelsDir", "logsDir", "screenshotsDir", "tmpDir"):
         paths[key].mkdir(parents=True, exist_ok=True)
     return paths
 

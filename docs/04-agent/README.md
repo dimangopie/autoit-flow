@@ -6,21 +6,25 @@ AutoIt Flow 面向 AI Agent 提供结构化桌面操作能力；本章说明如�
 
 Skill 随项目一起发行，位于：
 
-- [docs/skills/autoit-flow/SKILL.md](../skills/autoit-flow/SKILL.md)：完整操作手册
-- [docs/skills/autoit-flow/references/pipeline-cookbook.md](../skills/autoit-flow/references/pipeline-cookbook.md)：管道配方
+- [docs/skills/autoit-flow/SKILL.md](../skills/autoit-flow/SKILL.md)：完整操作手册与编码规范
+- [docs/skills/autoit-flow/references/pipeline-cookbook.md](../skills/autoit-flow/references/pipeline-cookbook.md)：管道与函数配方
+- [examples/reusable_pipeline.py](../../examples/reusable_pipeline.py)：可直接复制的可复用函数
 
 如果 Agent 支持 skill 目录，把 `docs/skills/autoit-flow/` 复制或安装到它的 skill 目录即可
 （在 DSH 项目中通常放到 `.dsh/skills/autoit-flow/`，然后重新加载 skill）。
 Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python 的 Agent**，通常通过一段调用
-`autoit_flow.Runtime` 的 Python 脚本来操作桌面，而不是依赖外部 CLI。
+`autoit_flow.Runtime` 的 Python 脚本来操作桌面，而不是依赖外部 CLI 或 YAML 流程。
 
 ## 2. Skill 的核心原则
 
 1. **观察优先，坐标兜底**：窗口/控件、OCR 文本、颜色匹配、检测模型（规划中）与 Agent 视觉优先；
    不要硬编码屏幕坐标。
-2. **数据驱动流程输入**：流程输入用 `text`、`color`、`selector`、`rect`、`tolerance` 等语义参数。
-3. **每次动作后验证**：重新截图 / OCR / 查窗口状态，不要假设操作生效。
-4. **安全边界**：`process.start` / `process.kill` 需要 L2 白名单；遇到 `NEEDS_APPROVAL`
+2. **用 Python 函数复用**：重复步骤写成 `automation/` 下的有类型、单职责函数；没有流程引擎，
+   不要使用 `af.flows`、YAML flow pack、`flow.run` 或 `flow.call`。
+3. **语义参数**：函数输入用 `text`、`color`、`selector`、`rect`、`tolerance`、`occurrence`、
+   `timeout_ms` 等语义参数，不传硬编码坐标。
+4. **每次动作后验证**：重新截图 / OCR / 查窗口状态，不要假设操作生效。
+5. **安全边界**：`process.start` / `process.kill` 需要 L2 白名单；遇到 `NEEDS_APPROVAL`
    请求用户放行。
 
 ## 3. Agent 工作循环
@@ -29,7 +33,8 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 2. **Decide**：用 OCR/颜色/selector/检测确定目标并取得屏幕坐标。
 3. **Act**：`af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)`。
 4. **Verify**：再次截图或 OCR，确认状态变化。
-5. **Reuse**：任务重复时，把成功的步骤整理成 flow，校验、`dry_run`、保存并测试。
+5. **Reuse**：任务重复时，把成功步骤写成规范函数（定位函数、动作函数、验证函数），放到
+   `automation/` 模块并组合调用；用单元测试或真机脚本验证后复用。
 
 ## 4. 最小示例
 
@@ -45,4 +50,5 @@ with Runtime() as af:
     after = af.screen.shot()
 ```
 
-更完整的管道与流程写法见 [02 API 与观察](<../02-commands/README.md>) 和 [03 流程](<../03-flows/README.md>)。
+更完整的管道与函数写法见 [02 API 与观察](<../02-commands/README.md>) 和
+[03 代码与函数复用](<../03-code-reuse/README.md>)。

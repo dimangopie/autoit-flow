@@ -9,7 +9,6 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 | --- | --- |
 | `src/autoit_flow/runtime.py` | `Runtime` 对象、命名空间 API、生命周期、按需创建 AutoIt 执行器、轨迹记录 |
 | `src/autoit_flow/handlers.py` | 窗口/进程/输入/屏幕/等待等动作处理函数与公共观察入口 |
-| `src/autoit_flow/flows.py` | 流程模板、输入转换、校验、流程存储/导入导出、执行引擎 |
 | `src/autoit_flow/image.py`、`ocr.py` | 图像信息/取色/连通域查找与 Windows OCR 适配 |
 | `src/autoit_flow/selector.py`、`permissions.py` | 选择器解析、窗口匹配、L2 权限白名单 |
 | `src/autoit_flow/config.py`、`traces.py`、`errors.py` | 配置、轨迹、`AfError` 错误模型 |
@@ -22,15 +21,15 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 - 入口：`from autoit_flow import Runtime`。`Runtime(data_dir=..., autoit_path=..., config=...)`
   支持 `with` 上下文；退出时关闭执行器并结束等待事件。
 - 公共命名空间：`windows`、`process`、`screen`、`cursor`、`input`、`clipboard`、`wait`、
-  `image`、`ocr`、`config`、`flows`（别名 `flow`）、`traces`（别名 `trace`），以及
+  `image`、`ocr`、`config`、`traces`（别名 `trace`），以及
   `doctor()`、`observe(...)`、`ping()`、`call(action, args)`。
-- 所有返回值为可 JSON 序列化的 Python 数据，字段名使用 camelCase（与流程模板一致）：
+- 所有返回值为可 JSON 序列化的 Python 数据，字段名使用 camelCase：
   `screen.shot` → `{ path, x, y, width, height, ... }`；`ocr.find` → `{ found, x, y, screenX,
   screenY, bbox, matches, ... }`；`image.find` → `{ found, imageX, imageY, screenX, screenY, bbox,
   matchedComponent, ... }`。
 - 错误统一抛出 `AfError(code, message, hint?, details?)`。错误码：`USAGE_ERROR`、
-  `TARGET_NOT_FOUND`、`TARGET_NOT_UNIQUE`、`TIMEOUT`、`NEEDS_APPROVAL`、`FLOW_INVALID`、
-  `CONFIG_ERROR`、`EXECUTOR_ERROR`、`OBSERVE_UNAVAILABLE`、`INTERNAL_ERROR`。
+   `TARGET_NOT_FOUND`、`TARGET_NOT_UNIQUE`、`TIMEOUT`、`NEEDS_APPROVAL`、
+   `CONFIG_ERROR`、`EXECUTOR_ERROR`、`OBSERVE_UNAVAILABLE`、`INTERNAL_ERROR`。
 - 每个动作写入 `<数据目录>/traces/`；`Runtime.last_trace_id` 指向最近一次调用，
   `traces.recent(limit)` 与 `traces.show(trace_id)` 读取。
 
@@ -39,7 +38,6 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 数据目录由 `AF_HOME` 决定，缺省 `%APPDATA%\autoit-flow`。包含：
 
 - `config.json`：用户配置（超时、AutoIt 路径、OCR 语言、权限白名单等）。
-- `flows/<id>/`：已保存的流程包（`manifest.json`、`flow.yaml` 等）。
 - `traces/`、`screenshots/`、`logs/`、`templates/`、`models/`：运行产物与预留目录。
 
 ## 4. AutoIt 执行器协议
@@ -61,20 +59,13 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 - `process.start` / `process.kill` 属于 L2：目标进程名/可执行路径必须在
   `config.permissions.l2Allowlist` 中，否则抛出 `NEEDS_APPROVAL`。
 - `Runtime.config.allow_l2(*entries)` 是显式授权入口；其余 `config.set(...)` 校验配置键。
-- 流程导入（`.flowpack` zip）必须拒绝路径穿越、非法流程 id 与不合法 manifest；流程 id
-  只允许字母数字、`-`、`_`、`.`，并拒绝 Windows 保留名。
 
-## 6. 流程契约
+## 6. 代码复用约定
 
-- 流程包目录含 `manifest.json`（`schemaVersion=1`、`id`、`name`、`version`、`status`、
-  `inputs`）与 `flow.yaml`（`steps`、`outputs`）。步骤字段：`id`、`action`、`with`、`save`、
-  `when`、`retry`、`expect`、`onError`。
-- 模板：`{{ inputs.<name> }}`、`{{ steps.<id>.<field> }}`，整串模板保持原类型，嵌入字符串
-  转换文本；支持字典/列表递归解析与数组索引。`dry_run` 只解析输入与模板不执行动作。
-- 执行：按顺序执行步骤，支持 `when` 跳过、`retry`、`expect`、`onError: continue`；`flow.call`
-  以 `{ flowId, inputs }` 调用子流程并检测循环引用。
-- 流程存储：`flows.save/validate/list/show/delete/export/import_pack`；
-  `export` 生成 zip `.flowpack`，`import_pack` 校验并写入数据目录。
+- 库本身不提供流程引擎、YAML/JSON flow pack、`Runtime.flows` 或 `flow.*` 动作。
+- 重复操作由使用方写成 Python 函数/模块（建议 `automation/`），规范见
+  [Agent skill](../skills/autoit-flow/SKILL.md) 与 `examples/reusable_pipeline.py`：
+  单职责、`af: Runtime` 首参、语义参数、超时重试、结构化返回、组合复用。
 
 ## 7. 测试与构建
 

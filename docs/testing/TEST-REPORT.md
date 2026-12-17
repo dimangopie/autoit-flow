@@ -1,16 +1,17 @@
 # AutoIt Flow 场景测试报告
 
 日期：2026-12-16 · 环境：Windows，2560×1600 主屏，150% DPI。（本报告为改造成 Python API 库前的场景记录；
-表中的 `af` 命令等价于现在的 `Runtime` 调用，流程与观察原语语义保持一致。）
+表中的 `af` 命令等价于现在的 `Runtime` 调用。报告里的 `flow` 命令/`flow.call` 属于已删除的旧流程引擎，
+对应的观察与点击管道现在写成 `examples/reusable_pipeline.py` 风格的 Python 函数。）
 
 测试目标：验证「观察（截图 / OCR / 颜色）→ 定位 → 动作 → 再观察」的管道式用法，
-以及 `flow.call` 复用和选区截图（`rect` + `origin`）在真实桌面软件中的可用性。
+以及选区截图（`rect` + `origin`）在真实桌面软件中的可用性。
 
 ## 1. 网页（Microsoft Edge，本地测试页）
 
 页面：`artifacts/tests/web-test.html`。窗口移至主屏后，用全屏截图 + OCR 定位按钮。
 
-| 步骤 | 命令/流程 | 结果 |
+| 步骤 | 测试调用（等价 Python API） | 结果 |
 | --- | --- | --- |
 | 文本定位 | `af flow run locate-text --input text=点击我` | `found=true`，中心 (286.5, 434.5) |
 | 文本→点击 | `af flow run click-text --input text=点击我` | 点击 (287, 435)，页面计数变为 1 |
@@ -49,23 +50,23 @@
 
 ## 4. 自动化测试
 
-Python 化后的自动化测试（不依赖真实 AutoIt 的用例使用临时数据目录）：
+当前库的自动化测试（不依赖真实 AutoIt 的用例使用临时数据目录）：
 
 ```powershell
 $env:PYTHONPATH="src"
-python -m unittest discover -s tests/python -v   # 16 passed
+python -m unittest discover -s tests/python -v   # 4 passed
 ```
 
-覆盖：流程模板/输入/校验/存储/执行、`flow.call` 复用与循环检测、配置与轨迹 API、
-合成 PNG 的图像信息/取色/连通域查找。真实桌面场景（网页、Photoshop、Steam 游戏）的验证结果保留在
+覆盖：配置与轨迹 API、Runtime 不暴露流程 API/动作、合成 PNG 的图像信息/取色/连通域查找。
+真实桌面场景（网页、Photoshop、Steam 游戏）的验证结果保留在
 上文，后续可在交互式会话中用 Python Runtime 重跑。
 
 ## 结论与观察
 
 - 截图 → OCR/颜色定位 → 返回屏幕坐标 → 点击 → 再验证 的管道在网页与 Slay the Spire 2 上闭环成功；
   `region-color` / `region-text` 验证了“选区截图 + 颜色/文本”这条用户强调的路径。
-- `flow.call` 复用（`click-text` 调 `locate-text`、`click-color` 调 `locate-color`）和 `flow.call` 的
-  `save: { hit: outputs }` 均可用。
+- 上表中的“选区截图 + 颜色/文本”路径即 `examples/reusable_pipeline.py` 中 `find_color` /
+  `find_text` 等函数的原型；复用方式改为 Python 函数组合。
 - 当前限制：Windows OCR 对游戏艺术字体/滤镜识别较弱，需要代理视觉、模板匹配或 YOLO 检测兜底；
   游戏中定制渲染 UI 不一定能通过 OCR 文本命中。
 - 后续建议：模板匹配/检测模型、OCR 预处理（放大/阈值）、按窗口捕获与重试等待；测试时注意 DPI 与

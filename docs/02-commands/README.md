@@ -31,7 +31,6 @@ with Runtime() as af:
 | `clipboard` | `af.clipboard.set("hello")` / `af.clipboard.get()` | 剪贴板文本 |
 | `traces` | `af.traces.recent()` / `af.traces.show("...")` | 查看执行历史 |
 | `config` | `af.config.get()` / `af.config.set({"defaultTimeoutMs": 5000})` | 查看/修改配置与权限 |
-| `flows` | `af.flows.run("demo")` | 流程校验、保存、运行、导入导出 |
 
 ## 3. 观察原语
 
@@ -54,7 +53,7 @@ with Runtime() as af:
 - `find` 按每通道差值 `tolerance`（0–255，默认 12）匹配，找 4 邻域连通区域并按面积降序，
   `occurrence=N` 取第 N 大块。
 - 传入截图 origin 后返回 `screenX/screenY`（也作为 `x/y`）；未传时只返回图像内坐标。
-- 未找到时 `found=false`，坐标字段为 `None`，流程不会因为模板引用而崩溃。
+- 未找到时 `found=false`，坐标字段为 `None`；调用方自行判断，不会因未命中而崩溃。
 
 ### 3.2 OCR 文本
 
@@ -83,14 +82,14 @@ with Runtime() as af:
         af.input.click(hit["screenX"], hit["screenY"])
 ```
 
-等价流程：`region-color` 做“选区截图 → 颜色查找”，`region-text` 做“选区截图 → OCR 查找”，
-`locate-*` / `click-*` 是整屏版本与点击组合。示例流程已放在 `examples/flows/`。
+把这两段封装为可复用函数即可：`examples/reusable_pipeline.py` 提供 `find_color` / `click_color`、
+`find_text` / `click_text` 等示例；`automation/` 下的函数应使用语义参数并组合调用。
 
 ## 4. 观察优先，坐标兜底
 
 不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、后续的 YOLO/模板检测）
-在运行时给出 `screenX/screenY`，再传给点击/拖拽。这样窗口移动、分辨率或 DPI 变化时流程仍然可用；
-只有确实无法被观察识别的目标（例如唯一的自绘游戏按钮）才使用坐标兜底，并把坐标限制在最小原子流程中。
+在运行时给出 `screenX/screenY`，再传给点击/拖拽。这样窗口移动、分辨率或 DPI 变化时函数仍然可用；
+只有确实无法被观察识别的目标（例如唯一的自绘游戏按钮）才使用坐标兜底，并把坐标限制在最小的辅助函数中。
 完整规范见 [Agent skill](../skills/autoit-flow/SKILL.md)。
 
-下一步：[03 流程](<../03-flows/README.md>)。
+下一步：[03 代码与函数复用](<../03-code-reuse/README.md>)。

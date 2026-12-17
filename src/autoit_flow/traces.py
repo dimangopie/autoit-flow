@@ -1,4 +1,4 @@
-"""Daily JSONL trace store for API calls and flow steps."""
+"""Daily JSONL trace store for API calls."""
 
 from __future__ import annotations
 
@@ -92,4 +92,3 @@ class TraceStore:
         target.write_text(json.dumps({"traceId": trace_id, "exportedAt": exported_at, "entries": entries},
                                      ensure_ascii=False, indent=2), encoding="utf-8")
         return {"traceId": trace_id, "path": str(target), "entries": len(entries), "exportedAt": exported_at}
-

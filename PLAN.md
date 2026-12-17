@@ -1,5 +1,10 @@
 # AutoIt Flow 规划（v6）
 
+> 说明：以下为历史规划存档。当前实现已改为 **Python API 库**（无 CLI、无常驻 daemon），
+> 并且**流程引擎已移除**：重复操作改为在 Agent skill 引导下编写可复用的 Python 函数/模块，
+> 不再使用 flow pack / `flow.run` / `flow.call`。以 [docs/README.md](docs/README.md) 和
+> [docs/skills/autoit-flow/SKILL.md](docs/skills/autoit-flow/SKILL.md) 为准。
+
 ## 0. 已定决策
 
 - **通用 CLI 优先**：不绑定 MCP 客户端；任何能执行 shell 的 AI 都能用。

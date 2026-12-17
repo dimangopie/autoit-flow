@@ -18,9 +18,9 @@
 python -m pip install -e .
 ```
 
-依赖只有 Pillow 与 PyYAML；AutoIt 脚本与 OCR 脚本随 Python 包一起安装，无需单独构建。
+依赖只有 Pillow；AutoIt 脚本与 OCR 脚本随 Python 包一起安装，无需单独构建。
 数据目录默认是 `%APPDATA%\autoit-flow\`，可用环境变量 `AF_HOME` 覆盖。目录中包含 `config.json`、
-`traces/`、`flows/`、`templates/`、`models/`、`screenshots/`、`logs/`。
+`traces/`、`templates/`、`models/`、`screenshots/`、`logs/`。
 
 ## 3. 第一次操作
 
@@ -41,21 +41,7 @@ with Runtime() as af:
 - `screen.shot()` 返回 PNG 路径和截图在屏幕上的 origin（`x,y`），坐标均为物理像素（150% DPI 时通常是 1.5 倍）。
 - `image.info` 读取图片尺寸；`ocr.read` 用 Windows OCR 识别文字，没有文字也返回正常结果。
 
-再验证一次安全的只读流程：
-
-```python
-from autoit_flow import Runtime
-
-with Runtime() as af:
-    print(af.flows.validate("examples/flows/desktop-check"))
-    print(af.flows.save("examples/flows/desktop-check", force=True))
-    print(af.flows.dry_run("desktop-check"))
-    print(af.flows.run("desktop-check"))["outputs"]
-```
-
-`desktop-check` 只列出窗口、截图并提供 observe 快照，不会发送输入、不会启动或关闭进程。
-
-## 4. 第一次动作与管道
+## 4. 第一次动作与函数复用
 
 观察结果不要手写成坐标，先让观察原语返回屏幕坐标，再执行动作：
 
@@ -63,18 +49,22 @@ with Runtime() as af:
 from autoit_flow import Runtime
 
 with Runtime() as af:
-    print(af.flows.save("examples/flows/locate-text", force=True))
-    hit = af.flows.run("locate-text", {"text": "开始", "lang": "zh-Hans-CN"})["outputs"]
-    print(hit["screenX"], hit["screenY"], hit["shotPath"])
+    shot = af.screen.shot()
+    hit = af.ocr.find("开始", image=shot["path"], lang="zh-Hans-CN",
+                      origin={"x": shot["x"], "y": shot["y"]})
+    if hit["found"]:
+        af.input.click(hit["screenX"], hit["screenY"])
 ```
 
-在确认目标文字正确后，可以运行组合流程点击它（`click-text` 内部用 `flow.call` 复用 `locate-text`）：
+重复使用时，把“截图 → 定位”封装成函数（完整示例见 `examples/reusable_pipeline.py`）：
 
 ```python
+from autoit_flow import Runtime
+from examples.reusable_pipeline import click_text
+
 with Runtime() as af:
-    af.flows.save("examples/flows/click-text", force=True)
-    result = af.flows.run("click-text", {"text": "开始", "lang": "zh-Hans-CN"})
-    print(result["outputs"])
+    hit = click_text(af, "开始", lang="zh-Hans-CN")
+    print(hit["screenX"], hit["screenY"])
 ```
 
 也可以直接执行原子动作：
@@ -89,7 +79,7 @@ with Runtime() as af:
 
 每次操作后都要重新截图/OCR 验证，不要假设动作已经生效。`process.start`/`process.kill`
 属于高风险 L2 操作，需要先在 `permissions.l2Allowlist` 中放行目标程序，或调用
-`af.config.allow_l2("notepad.exe")`。
+`af.config.allow_l2("notepad.exe")`（仅在用户要求时）。
 
 ## 5. 常见问题
 
