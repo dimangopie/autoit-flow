@@ -138,6 +138,20 @@ def _validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
     max_results = detect.get("maxResults")
     if isinstance(max_results, bool) or not isinstance(max_results, int) or not (1 <= max_results <= 500):
         raise AfError("CONFIG_ERROR", "detect.maxResults must be an integer between 1 and 500")
+    observe = cfg.get("observe")
+    if not _is_plain_dict(observe):
+        raise AfError("CONFIG_ERROR", "observe must be an object")
+    uia = observe.get("uia")
+    if not _is_plain_dict(uia):
+        raise AfError("CONFIG_ERROR", "observe.uia must be an object")
+    if not isinstance(uia.get("enabled"), bool):
+        raise AfError("CONFIG_ERROR", "observe.uia.enabled must be a boolean")
+    if uia.get("view") not in ("control", "content", "raw"):
+        raise AfError("CONFIG_ERROR", "observe.uia.view must be one of: control, content, raw")
+    for key, low, high in (("maxDepth", 0, 64), ("maxNodes", 1, 5000), ("timeoutMs", 100, 30000)):
+        value = uia.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or not (low <= value <= high):
+            raise AfError("CONFIG_ERROR", f"observe.uia.{key} must be an integer between {low} and {high}")
     return cfg
 
 

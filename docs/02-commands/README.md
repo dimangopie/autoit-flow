@@ -24,6 +24,7 @@ with Runtime() as af:
 | 命名空间 | 示例 | 说明 |
 | --- | --- | --- |
 | `windows` | `af.windows.list(visible_only=True)` / `af.windows.activate(process="notepad.exe")` | 查窗口、激活、移动、最大化、控件树 |
+| `uia` | `af.uia.query(process="notepad.exe", view="control", max_depth=6)` | UI Automation 只读控件查询 |
 | `screen` | `af.screen.shot()` / `af.screen.shot(rect={"x": 0, "y": 0, "width": 800, "height": 600})` | 全屏或选区截图 |
 | `input` | `af.input.click(500, 300)` / `af.input.key("ctrl+s")` / `af.input.type("你好")` | 鼠标、键盘、文本、拖拽 |
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | 需要 L2 白名单放行 |
@@ -112,7 +113,38 @@ with Runtime() as af:
 - 模板适合图标、固定样式的按钮、游戏元素等 OCR 不稳定的目标；把 `rect` 缩小到目标可能出现的区域可
   显著提速并减少误匹配。匹配结果仍应通过新截图或另一观察原语验证。
 
-### 3.4 YOLO 目标检测
+### 3.4 UIA 控件查询
+
+```python
+with Runtime() as af:
+    result = af.uia.query(process="notepad.exe", view="control", max_depth=6,
+                          max_nodes=500, timeout_ms=3000)
+    # result: { hwnd, view, root, nodeCount, truncated, timedOut, maxDepth, maxNodes, elapsedMs }
+    nodes = []
+    def walk(node):
+        nodes.append(node)
+        for child in node.get("children") or []:
+            walk(child)
+    walk(result["root"])
+
+    # 也可以把 UIA 结果并入观察快照
+    snap = af.observe(process="notepad.exe", with_uia=True)
+    print(snap["uia"]["root"]["name"])
+```
+
+- `uia.query` 是只读查询，不会移动焦点、点击或修改控件。选择器参数与窗口方法相同（`hwnd`、
+  `process`、`title`、`class_`、`index` 等），在此之上接受 `view`（`control`/`content`/`raw`，默认
+  `control`）、`depth`、`maxNodes`、`timeoutMs`。
+- 返回树节点包含 `name`、`controlType`/`controlTypeId`、`localizedControlType`、`automationId`、
+  `className`、`x`/`y`/`width`/`height`、`enabled`、`offscreen`、`keyboardFocusable`、
+  `hasKeyboardFocus`、`processId`、`depth`，有值时附 `value`，子节点在 `children[]`。
+- 节点上限、深度和超时都会截断遍历并置 `truncated`/`timedOut`；`observe(with_uia=True)` 还支持
+  `uia_view`、`uia_depth`、`uia_max_nodes`、`uia_timeout_ms`。默认值可在
+  `config.observe.uia` 中设置（`enabled`、`view`、`maxDepth`、`maxNodes`、`timeoutMs`）。
+- 该实现是跨进程只读查询，不包含缓存请求优化，也不提供 UIA 动作（点击/设值仍用
+  `input.*` 或 `control.*`）。
+
+### 3.5 YOLO 目标检测
 
 ```python
 with Runtime() as af:
@@ -146,7 +178,7 @@ with Runtime() as af:
   OCR、颜色匹配或 Agent 自身看截图。`af.observe(withDetect=True)` 可把检测结果并入观察快照。
 - 未检测到目标时 `found=false`、`detections=[]`，不会抛错；模型下载失败抛 `MODEL_DOWNLOAD_ERROR`，推理失败抛 `DETECT_ERROR`。
 
-### 3.5 选区截图与参数传递
+### 3.6 选区截图与参数传递
 
 ```python
 with Runtime() as af:

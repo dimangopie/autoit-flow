@@ -96,6 +96,7 @@ class Runtime:
         self.ocr = OcrAPI(self)
         self.detect = DetectAPI(self)
         self.template = TemplateAPI(self)
+        self.uia = UiaAPI(self)
         self.config = ConfigAPI(self)
         self.traces = TracesAPI(self)
         self.trace = self.traces
@@ -217,6 +218,8 @@ class Runtime:
             "title_regex": "titleRegex", "class_": "class",
             "screenshot_output": "screenshotOutput", "detect_desc": "detectDesc",
             "detect_classes": "detectClasses",
+            "uia_view": "uiaView", "uia_depth": "uiaDepth",
+            "uia_max_nodes": "uiaMaxNodes", "uia_timeout_ms": "uiaTimeoutMs",
         }
         args: dict[str, Any] = {}
         for key, value in kwargs.items():
@@ -798,6 +801,29 @@ class ConfigAPI:
             if isinstance(entry, str) and entry.strip() and entry.strip() not in allowlist:
                 allowlist.append(entry.strip())
         return self.set({"permissions": {"l2Allowlist": allowlist}})
+
+
+class UiaAPI:
+    """Read-only UI Automation queries against a window."""
+
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def query(self, view: str | None = None, depth: int | None = None,
+              max_depth: int | None = None, max_nodes: int | None = None,
+              timeout_ms: int | None = None, **selector: Any) -> dict[str, Any]:
+        args = _selector_args(selector)
+        if view is not None:
+            args["view"] = view
+        if depth is not None:
+            args["depth"] = depth
+        elif max_depth is not None:
+            args["depth"] = max_depth
+        if max_nodes is not None:
+            args["maxNodes"] = max_nodes
+        if timeout_ms is not None:
+            args["timeoutMs"] = timeout_ms
+        return self._rt.call("uia.query", args)
 
 
 class TracesAPI:

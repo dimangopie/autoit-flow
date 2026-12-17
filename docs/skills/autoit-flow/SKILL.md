@@ -30,7 +30,7 @@ screenshots are **physical screen pixels** (DPI-aware).
 ## Core loop
 
 1. **See**: `af.windows.list(visible_only=True)`, `af.screen.shot()`, `af.windows.tree(...)`,
-   `af.ocr.read(path)`, `af.image.info(path)`, `af.detect.find(path, classes=...)`.
+   `af.uia.query(...)`, `af.ocr.read(path)`, `af.image.info(path)`, `af.detect.find(path, classes=...)`.
 2. **Decide**: locate targets with an **observation model first** — window/control tree, OCR text,
    color matching, YOLO COCO object detection, or your own view of a screenshot when a target is
    custom-drawn. Never hardcode
@@ -49,8 +49,9 @@ machines. Get that by **identifying targets semantically and letting an observat
 produce coordinates at run time**:
 
 1. **Window/control** — `windows.list/info/tree` + selectors (`process`, `title`, `class_name`,
-   `hwnd`, `index`) for focus, waits and standard controls. Do not copy an `hwnd` or screen position
-   from one run into a reusable function.
+   `hwnd`, `index`) for focus, waits and standard controls; use `uia.query` for a read-only
+   UI Automation tree (richer names, roles and values for modern Win32/UWP/Web controls).
+   Do not copy an `hwnd` or screen position from one run into a reusable function.
 2. **OCR/text** — `ocr.read` / `ocr.find` for buttons, labels, menus, dialogs. Prefer visible text
    over a pixel position.
 3. **Color/region** — `image.sample` / `image.find` for swatches, highlights, progress bars and
@@ -235,6 +236,9 @@ with Runtime() as af:
     af.detect.find(shot["path"], classes=["person", "laptop"], conf=0.25,
                          origin={"x": shot["x"], "y": shot["y"]})
     hit = af.detect.find(classes="cup", rect={"x": 0, "y": 0, "width": 800, "height": 600})  # live capture
+    uia = af.uia.query(process="notepad.exe", view="control", depth=6, max_nodes=500)
+    print(uia["root"].get("children"))
+    snap = af.observe(process="notepad.exe", with_uia=True)   # snapshot["uia"]
     af.process.start("notepad.exe")              # L2: needs allowlist
     af.config.allow_l2("notepad.exe")            # only when the human asks
 ```
@@ -256,6 +260,10 @@ image path or a live selector/rect, returns `found`, `count`, `model`, and `dete
 (`label`, `score`, `imageX/imageY`, `bbox`; with `origin` also `screenX/screenY` and `screenBbox`);
 `classes` are COCO names/ids (`af.detect.models()` lists labels and cache status). For reusable
 helpers, wrap `detect.find` with a timeout/occurrence loop and then pass the hit to `click_hit`.
+`uia.query` returns a read-only tree (`root`, `nodeCount`, `truncated`, `timedOut`) with
+`name`, `controlType`, `localizedControlType`, `automationId`, `className`, `x/y/width/height`,
+`enabled`, `offscreen`, `value` (when present) and `children[]`; tune `view` (`control`/`content`/`raw`),
+`depth`, `max_nodes`, `timeout_ms`, or configure `observe.uia` and use `af.observe(with_uia=True)`.
 
 ## Decision loops and randomized tests
 

@@ -20,6 +20,7 @@
 #include "commands/process.au3"
 #include "commands/input.au3"
 #include "commands/control.au3"
+#include "commands/uia.au3"
 
 ; Make this process per-monitor DPI aware so every coordinate and rectangle is
 ; in physical screen pixels.
@@ -114,6 +115,8 @@ Switch $sCommand
 		_CmdWindowMove($vParams)
 	Case "window.tree"
 		_CmdWindowTree($vParams)
+	Case "uia.query"
+		_CmdUiaQuery($vParams)
 	Case "screen.capture"
 		_CmdScreenCapture($vParams)
 	Case "screen.info"

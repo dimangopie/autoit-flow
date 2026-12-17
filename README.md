@@ -45,7 +45,7 @@ with Runtime() as af:
 ## 当前状态
 
 已实现 Python Runtime API、AutoIt 执行器（窗口/截图/输入/剪贴板/进程/控件）、权限与轨迹，
-以及图像颜色、模板匹配、OCR、YOLO 目标检测观察原语（`image.*`、`template.*`、`ocr.*`、`detect.*`）。
+以及 UIA 只读控件查询、图像颜色、模板匹配、OCR、YOLO 目标检测观察原语（`uia.query`、`image.*`、`template.*`、`ocr.*`、`detect.*`）。
 - 模板匹配支持多尺度 FFT 归一化互相关、阈值/IoU NMS、`rect` 搜索区域和 `origin` 屏幕坐标映射；
   可用 `af.template.capture(...)` 从截图中裁剪保存模板，再用 `af.template.match(...)` 定位。
 - OCR 支持选区裁剪、放大、灰度、对比度、锐化和二值化预处理，提供 `windows`（默认）和 `rapidocr`
@@ -56,4 +56,4 @@ with Runtime() as af:
   动作成功率、延迟与失败明细。
 重复操作通过 `automation/` 下的 Python 函数复用（见 `examples/reusable_functions.py` 与 Agent skill）。
 流程引擎已移除，函数之间仅通过参数与返回值传递数据。
-UIA 查询、Web 配置、MCP 接入和开放词表描述检测暂未实现。
+Web 配置、MCP 接入和开放词表描述检测暂未实现。

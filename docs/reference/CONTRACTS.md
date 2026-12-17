@@ -8,7 +8,7 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 | 路径 | 职责 |
 | --- | --- |
 | `src/autoit_flow/runtime.py` | `Runtime` 对象、命名空间 API、生命周期、按需创建 AutoIt 执行器、轨迹记录 |
-| `src/autoit_flow/handlers.py` | 窗口/进程/输入/屏幕/等待等动作处理函数与公共观察入口 |
+| `src/autoit_flow/handlers.py` | 窗口/进程/输入/屏幕/等待/UIA 等动作处理函数与公共观察入口 |
 | `src/autoit_flow/image.py`、`ocr.py` | 图像信息/取色/连通域查找与 Windows OCR 适配 |
 | `src/autoit_flow/detect.py` | YOLO11n ONNX 模型下载/缓存、预处理、推理与 NMS 解码 |
 | `src/autoit_flow/selector.py`、`permissions.py` | 选择器解析、窗口匹配、L2 权限白名单 |
@@ -22,12 +22,17 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 - 入口：`from autoit_flow import Runtime`。`Runtime(data_dir=..., autoit_path=..., config=...)`
   支持 `with` 上下文；退出时关闭执行器并结束等待事件。
 - 公共命名空间：`windows`、`process`、`screen`、`cursor`、`input`、`clipboard`、`wait`、
-  `image`、`ocr`、`detect`、`config`、`traces`（别名 `trace`），以及
+  `uia`、`image`、`ocr`、`detect`、`config`、`traces`（别名 `trace`），以及
   `doctor()`、`observe(...)`、`ping()`、`call(action, args)`。
 - 所有返回值为可 JSON 序列化的 Python 数据，字段名使用 camelCase：
   `screen.shot` → `{ path, x, y, width, height, ... }`；`ocr.find` → `{ found, x, y, screenX,
   screenY, bbox, matches, ... }`；`image.find` → `{ found, imageX, imageY, screenX, screenY, bbox,
   matchedComponent, ... }`；`detect.find` → `{ width, height, model, found, count, detections[] }`。
+- `uia.query` → `{ hwnd, view, root, nodeCount, truncated, timedOut, maxDepth, maxNodes, elapsedMs }`；
+  `root` 为只读 UIA 节点树（`name`、`controlType`、`controlTypeId`、`localizedControlType`、
+  `automationId`、`className`、`x`/`y`/`width`/`height`、`enabled`、`offscreen`、`keyboardFocusable`、
+  `hasKeyboardFocus`、`processId`、`depth`，有值时附 `value`，子节点在 `children[]`）。
+  `observe(with_uia=True)` 会把同一结果写入快照的 `uia` 字段。
 - 错误统一抛出 `AfError(code, message, hint?, details?)`。错误码：`USAGE_ERROR`、
    `TARGET_NOT_FOUND`、`TARGET_NOT_UNIQUE`、`TIMEOUT`、`NEEDS_APPROVAL`、
    `CONFIG_ERROR`、`EXECUTOR_ERROR`、`OBSERVE_UNAVAILABLE`、`MODEL_DOWNLOAD_ERROR`、
@@ -52,10 +57,12 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
   `{ id, command, params }` → `{ id, ok, data?, error? }`。
 - 编码统一 UTF-8；日志不得写入 stdout；参数校验失败返回 `USAGE_ERROR`，目标不存在返回
   `TARGET_NOT_FOUND`，执行失败返回 `EXECUTOR_ERROR`。
-- 命令包括：`ping`、`window.list/info/activate/close/show/move/tree`、`screen.capture`、
+- 命令包括：`ping`、`window.list/info/activate/close/show/move/tree`、`uia.query`、`screen.capture`、
   `cursor.position`、`input.click/move/drag/key/type`、`input.settext`、`clipboard.get/set`、
   `process.list/start/kill`、`wait.for`、`window.capture` 等；对应客户端封装在
   `handlers.py` 与 `Runtime` 命名空间中。
+- UIA 查询直接使用 `IUIAutomation` COM 接口（`ControlViewWalker`/`ContentViewWalker`/`RawViewWalker`），
+  不使用缓存请求；遍历受 `depth`/`maxNodes`/`timeoutMs` 限制，返回 `truncated`/`timedOut` 标记。
 
 ## 5. 权限与安全
 

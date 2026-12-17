@@ -283,6 +283,64 @@ def window_tree(args: dict[str, Any], ctx) -> dict[str, Any]:
     return {"hwnd": window["hwnd"], "window": window, "controls": controls}
 
 
+def _opt_int(value: Any, name: str, low: int, high: int) -> int | None:
+    number = _opt_number(value, name)
+    if number is None:
+        return None
+    if not number.is_integer():
+        raise AfError("USAGE_ERROR", f"{name} must be an integer between {low} and {high}")
+    result = int(number)
+    if not low <= result <= high:
+        raise AfError("USAGE_ERROR", f"{name} must be an integer between {low} and {high}")
+    return result
+
+
+def _uia_query_window(ctx, window: dict[str, Any], *, view: Any = None, depth: Any = None,
+                      max_nodes: Any = None, timeout_ms: Any = None) -> dict[str, Any]:
+    cfg_uia = ((ctx.config().get("observe") or {}).get("uia") or {})
+    if view is None:
+        view = cfg_uia.get("view", "control")
+    if not isinstance(view, str) or view.lower() not in ("control", "content", "raw"):
+        raise AfError("USAGE_ERROR", "view must be one of: control, content, raw")
+    if depth is None:
+        depth = cfg_uia.get("maxDepth", 8)
+    if max_nodes is None:
+        max_nodes = cfg_uia.get("maxNodes", 500)
+    if timeout_ms is None:
+        timeout_ms = cfg_uia.get("timeoutMs", 3000)
+    depth_int = _opt_int(depth, "depth", 0, 64)
+    max_nodes_int = _opt_int(max_nodes, "maxNodes", 1, 5000)
+    timeout_int = _opt_int(timeout_ms, "timeoutMs", 100, 30000)
+    params = {
+        "hwnd": window["hwnd"],
+        "view": view.lower(),
+        "depth": depth_int,
+        "maxNodes": max_nodes_int,
+        "timeoutMs": timeout_int,
+    }
+    data = ctx.exec("uia.query", params, timeout_ms=max(15000, timeout_int + 5000))
+    return data if isinstance(data, dict) else {}
+
+
+def uia_query(args: dict[str, Any], ctx) -> dict[str, Any]:
+    window = resolve_window(ctx, args)
+    view = args.get("view")
+    depth = args.get("depth") if "depth" in args else args.get("maxDepth")
+    max_nodes = args.get("maxNodes")
+    timeout_ms = args.get("timeoutMs")
+    data = dict(_uia_query_window(
+        ctx,
+        window,
+        view=view,
+        depth=depth,
+        max_nodes=max_nodes,
+        timeout_ms=timeout_ms,
+    ))
+    data.setdefault("hwnd", window["hwnd"])
+    data["window"] = window
+    return data
+
+
 # ---------------------------------------------------------------------------
 # processes
 # ---------------------------------------------------------------------------
@@ -687,7 +745,20 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
             shot = {}
         snapshot["screenshot"] = {**shot, "path": shot.get("path") or str(output)}
     if _opt_bool(args.get("withUia")):
-        ctx.warn("UIA observation is not implemented in this build; uia field omitted.")
+        if not window:
+            ctx.warn("withUia requested but no target window was resolved; uia omitted.")
+        else:
+            try:
+                snapshot["uia"] = _uia_query_window(
+                    ctx,
+                    window,
+                    view=args.get("uiaView"),
+                    depth=args.get("uiaDepth"),
+                    max_nodes=args.get("uiaMaxNodes"),
+                    timeout_ms=args.get("uiaTimeoutMs"),
+                )
+            except Exception as exc:
+                ctx.warn(f"UIA observation failed: {exc}")
     if _opt_bool(args.get("withOcr")):
         ctx.warn("OCR observation snapshot is not implemented; call Runtime.ocr.read()/find() instead.")
     if args.get("detectDesc"):
@@ -1088,6 +1159,7 @@ def register_core_handlers(runtime) -> None:
         "window.show": window_show,
         "window.move": window_move,
         "window.tree": window_tree,
+        "uia.query": uia_query,
         "process.list": process_list,
         "process.start": process_start,
         "process.kill": process_kill,
