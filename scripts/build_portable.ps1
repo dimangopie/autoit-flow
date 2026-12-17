@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.4.3",
+    [string]$Version = "0.4.4",
     [string]$PythonVersion = "3.10.11",
     [string]$Python = "python",
     [string]$AutoItPath = "C:\Program Files (x86)\AutoIt3\AutoIt3.exe",

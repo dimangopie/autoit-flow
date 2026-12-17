@@ -89,6 +89,12 @@ def _parse_point(value: Any, name: str) -> dict[str, float]:
         if x is None or y is None:
             raise AfError("USAGE_ERROR", f"{name} requires numeric x and y")
         return {"x": x, "y": y}
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        x = _opt_number(value[0], f"{name}.x")
+        y = _opt_number(value[1], f"{name}.y")
+        if x is None or y is None:
+            raise AfError("USAGE_ERROR", f"{name} requires numeric x and y")
+        return {"x": x, "y": y}
     if isinstance(value, str):
         try:
             parts = [float(p.strip()) for p in value.split(",")]
@@ -479,10 +485,23 @@ def input_drag(args: dict[str, Any], ctx) -> Any:
     to_pt = _parse_point(args["to"], "to")
     params: dict[str, Any] = {"from": from_pt, "to": to_pt}
     duration = _opt_number(args.get("durationMs"), "durationMs")
+    speed = _opt_number(args.get("speed"), "speed")
+    if duration is not None and speed is not None:
+        raise AfError("USAGE_ERROR", "provide either durationMs or speed, not both")
     if duration is not None:
+        if duration <= 0:
+            raise AfError("USAGE_ERROR", "durationMs must be greater than 0")
+        params["durationMs"] = duration
+    elif speed is not None:
+        if speed <= 0:
+            raise AfError("USAGE_ERROR", "speed must be greater than 0")
+        distance = math.hypot(to_pt["x"] - from_pt["x"], to_pt["y"] - from_pt["y"])
+        duration = max(1.0, distance / speed * 1000.0)
         params["durationMs"] = duration
     steps = _opt_number(args.get("steps"), "steps")
     if steps is not None:
+        if steps < 1:
+            raise AfError("USAGE_ERROR", "steps must be at least 1")
         params["steps"] = steps
     button = _opt_string(args.get("button"), "button")
     if button:
@@ -494,6 +513,47 @@ def input_drag(args: dict[str, Any], ctx) -> Any:
         params["mods"] = mods
     data = ctx.exec("input.drag", params)
     return data if data is not None else {"from": from_pt, "to": to_pt}
+
+
+def input_stroke(args: dict[str, Any], ctx) -> Any:
+    raw_points = args.get("points")
+    if not isinstance(raw_points, (list, tuple)) or len(raw_points) < 2:
+        raise AfError("USAGE_ERROR", "input.stroke requires points as an array of at least two {x,y} points")
+    points = [_parse_point(point, f"points[{index}]") for index, point in enumerate(raw_points)]
+    params: dict[str, Any] = {"points": points}
+    duration = _opt_number(args.get("durationMs"), "durationMs")
+    speed = _opt_number(args.get("speed"), "speed")
+    if duration is not None and speed is not None:
+        raise AfError("USAGE_ERROR", "provide either durationMs or speed, not both")
+    if duration is not None:
+        if duration <= 0:
+            raise AfError("USAGE_ERROR", "durationMs must be greater than 0")
+        params["durationMs"] = duration
+    elif speed is not None:
+        if speed <= 0:
+            raise AfError("USAGE_ERROR", "speed must be greater than 0")
+        distance = sum(
+            math.hypot(points[i + 1]["x"] - points[i]["x"], points[i + 1]["y"] - points[i]["y"])
+            for i in range(len(points) - 1)
+        )
+        params["durationMs"] = max(1.0, distance / speed * 1000.0)
+    steps = _opt_number(args.get("steps"), "steps")
+    if steps is not None:
+        if steps < 1:
+            raise AfError("USAGE_ERROR", "steps must be at least 1")
+        params["steps"] = steps
+    button = _opt_string(args.get("button"), "button")
+    if button:
+        if button not in ("left", "right"):
+            raise AfError("USAGE_ERROR", "stroke button must be left | right")
+        params["button"] = button
+    mods = _parse_mods(args.get("mods"))
+    if mods:
+        params["mods"] = mods
+    data = ctx.exec("input.stroke", params)
+    return data if data is not None else {
+        "pointCount": len(points), "start": points[0], "end": points[-1],
+    }
 
 
 def input_key(args: dict[str, Any], ctx) -> dict[str, Any]:
@@ -1169,6 +1229,7 @@ def register_core_handlers(runtime) -> None:
         "input.click": input_click,
         "input.move": input_move,
         "input.drag": input_drag,
+        "input.stroke": input_stroke,
         "input.key": input_key,
         "input.type": input_type,
         "input.settext": input_settext,

@@ -54,7 +54,7 @@
 
 ```powershell
 $env:PYTHONPATH="src"
-python -m unittest discover -s tests/python -v   # 11 passed
+python -m unittest discover -s tests/python -v   # 34 passed
 ```
 
 覆盖：配置与轨迹 API、Runtime 不暴露流程 API/动作、合成 PNG 的图像信息/取色/连通域查找，
@@ -74,6 +74,30 @@ python -m unittest discover -s tests/python -v   # 11 passed
   class-aware NMS、模型清单不触发下载；集成测试使用本地缓存的 `yolo11n.onnx` 验证 `detect.find` 检出 bus/person。
 - 限制：当前默认模型是 COCO 80 类通用目标检测，不是 UI 元素专项权重，不支持文本提示/开放词表描述检测
   （`detect.desc` 会返回 `OBSERVE_UNAVAILABLE`）；真实桌面场景中的检测效果仍可补充测试。
+
+## 6. 连续轨迹、速度参数与多屏验证（2026-12-17）
+
+环境：本机实际为双屏，150% DPI。`af.screen.info()` 返回主屏 `(0,0) 2560×1600` 和副屏
+`(2560,-326) 1080×1920`，副屏原点在负 y。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 副屏整屏截图 | `screen.shot(monitor=2)` 返回 `x=2560, y=-326, width=1080, height=1920`，截图内容为竖屏桌面 |
+| 负坐标选区截图 | `screen.shot(rect={"x":2800,"y":-150,"width":100,"height":100})` 返回同样负 y 的 origin |
+| 负坐标颜色映射 | 上句截图 `image.sample(...).color` 为 `#ebf0f5`；`image.find(..., origin={"x":2800,"y":-150})` 命中屏幕中心 `(2849,-101)`，负坐标映射正确 |
+| 副屏窗口捕获 | WinForms 测试窗口位于 `(2709,-250)`，`screen.shot(window=...)` 返回 `(2709,-250) 384×287` |
+| 跨屏光标移动 | `input.move` 到 `(3000,-100)`、`(3200,500)`、`(2800,-150)` 后 `cursor.position()` 在 ±1px 内一致 |
+| 拖拽速度 | `drag((2790,-150)→(3050,-50), speed=500)`：路径 278.4px，`durationMs=557.1`；测试窗口收到 1 次 down、60 次 move、1 次 up，down→up 实测约 638ms（含按下/抬起固定开销） |
+| 连续轨迹 | `stroke` 经过 3 段折线（总长 430px，`speed=300`，`steps=90`）：`durationMs=1433.3`；窗口收到 1 次 down、90 次 move、1 次 up；两个折点均在 2px 内到达，实测 down→up 约 1524ms |
+| 自动化单测 | `test_input_api.py` 4 项覆盖拖拽/轨迹 `speed` 换算、折线总长度、`durationMs`/`speed` 互斥及参数校验 |
+
+复现脚本：`artifacts/tmp/test_monitor_e2e.py`（测试用 WinForms 窗口由 `artifacts/tmp/monitor_form.ps1` 启动）。
+说明：`durationMs` 只计算插值移动阶段；实际 down→up 时长还会多出约 70–90ms 的鼠标按下、抬起和固定
+Sleep 开销，脚本中对这部分留有独立容差。
+
+发布验证：已重新构建 `autoit_flow-0.4.4-py3-none-win_amd64.whl` 和
+`release/autoit-flow-portable-0.4.4-win64.zip`；便携包自检输出
+`{"version":"0.4.4","healthy":true,"stroke":true}`，确认包含 `input.stroke`。
 
 ## 结论与观察
 

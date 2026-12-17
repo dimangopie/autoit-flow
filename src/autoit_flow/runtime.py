@@ -26,7 +26,7 @@ from .executor import ExecutorClient, default_dispatch_script
 from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 
 
 class RequestContext:
@@ -484,6 +484,7 @@ class InputAPI:
         return self._rt.call("input.move", args)
 
     def drag(self, from_: Any = None, to: Any = None, duration_ms: int | None = None,
+             speed: float | None = None,
              steps: int | None = None, button: str | None = None, mods: Any = None,
              **kwargs: Any) -> Any:
         from_pt = from_ if from_ is not None else kwargs.pop("from", None)
@@ -492,6 +493,8 @@ class InputAPI:
         args: dict[str, Any] = {"from": from_pt, "to": to}
         if duration_ms is not None:
             args["durationMs"] = duration_ms
+        if speed is not None:
+            args["speed"] = speed
         if steps is not None:
             args["steps"] = steps
         if button is not None:
@@ -499,6 +502,28 @@ class InputAPI:
         if mods is not None:
             args["mods"] = mods
         return self._rt.call("input.drag", args)
+
+    def stroke(self, points: Any = None, duration_ms: int | None = None,
+               speed: float | None = None, steps: int | None = None,
+               button: str | None = None, mods: Any = None) -> Any:
+        """Draw one continuous mouse stroke through ``points`` ({x,y} or "x,y").
+
+        ``speed`` is in physical pixels per second and is converted to a
+        duration from the total polyline length; pass either speed or
+        duration_ms, not both.
+        """
+        args: dict[str, Any] = {"points": points}
+        if duration_ms is not None:
+            args["durationMs"] = duration_ms
+        if speed is not None:
+            args["speed"] = speed
+        if steps is not None:
+            args["steps"] = steps
+        if button is not None:
+            args["button"] = button
+        if mods is not None:
+            args["mods"] = mods
+        return self._rt.call("input.stroke", args)
 
     def key(self, keys: str | list[str], **selector: Any) -> dict[str, Any]:
         return self._rt.call("input.key", {**_selector_args(selector), "keys": keys})

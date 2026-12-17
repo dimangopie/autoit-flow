@@ -26,7 +26,7 @@ with Runtime() as af:
 | `windows` | `af.windows.list(visible_only=True)` / `af.windows.activate(process="notepad.exe")` | 查窗口、激活、移动、最大化、控件树 |
 | `uia` | `af.uia.query(process="notepad.exe", view="control", max_depth=6)` | UI Automation 只读控件查询 |
 | `screen` | `af.screen.shot()` / `af.screen.shot(rect={"x": 0, "y": 0, "width": 800, "height": 600})` | 全屏或选区截图 |
-| `input` | `af.input.click(500, 300)` / `af.input.key("ctrl+s")` / `af.input.type("你好")` | 鼠标、键盘、文本、拖拽 |
+| `input` | `af.input.click(500, 300)` / `af.input.key("ctrl+s")` / `af.input.type("你好")` | 鼠标、键盘、文本、拖拽、连续轨迹 |
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | 需要 L2 白名单放行 |
 | `wait` | `af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=10000)` | 等待窗口/文件/进程状态 |
 | `clipboard` | `af.clipboard.set("hello")` / `af.clipboard.get()` | 剪贴板文本 |
@@ -193,6 +193,40 @@ with Runtime() as af:
 把这两段封装为可复用函数即可：定位函数返回命中结果（含 `screenX/screenY`），调用方将其作为参数传给点击函数，例如
 `examples/reusable_functions.py` 提供的 `find_color` / `click_color`、`find_text` / `click_text`、`find_detection`；
 `automation/` 下的函数应使用语义参数，通过参数与返回值组合调用。
+
+### 3.7 拖拽、连续轨迹与多屏坐标
+
+```python
+with Runtime() as af:
+    # 两点拖拽：直线，speed 单位为物理像素/秒
+    af.input.drag(from_=(100, 100), to=(400, 300), speed=800)
+
+    # 一笔连续轨迹：沿折线插值，全程只按下/抬起鼠标一次
+    af.input.stroke(
+        points=[(100, 100), (300, 100), (300, 250), (120, 250)],
+        speed=400,
+        steps=120,
+    )
+
+    # 多屏：直接使用物理屏幕坐标；副屏可能位于负 y 或主屏右侧
+    info = af.screen.info()
+    print(info["monitors"])          # [{index, x, y, width, height, primary}, ...]
+    shot = af.screen.shot(monitor=2) # 返回该屏原始物理像素及 x/y
+```
+
+- `drag(from_, to, duration_ms=None, speed=None, steps=None, button="left", mods=None)`：
+  从起点到终点的两点线性移动；不传 `duration_ms`/`speed` 时默认约 300ms。
+- `stroke(points, duration_ms=None, speed=None, steps=None, button="left", mods=None)`：
+  `points` 为至少两个点（`{x,y}`、`[x,y]` 或 `"x,y"`），按住鼠标沿折线匀速移动，途中不松开；
+  结束后返回 `pointCount`、`durationMs`、`steps`、`button`、`start`、`end`。
+- 两种绘制方法都支持速度参数 `speed`（物理像素/秒），按总路径长度换算移动时长；
+  `speed` 与 `duration_ms` 互斥，同时传入会抛 `USAGE_ERROR`。`steps` 为插值步数（默认约 `duration_ms/8`，
+  最少 20，最多 2000），`speed` 越大耗时越短。实际返回值里的 `durationMs` 是移动插值时长，不包含
+  按下/抬起鼠标和等待的固定开销。
+- 鼠标坐标始终使用物理屏幕像素。多屏虚拟桌面可能是负坐标（例如副屏原点 `(2560,-326)`）；
+  `input.*` 已使用虚拟桌面绝对坐标，`screen.shot(rect=...)` 返回的 `x/y` 可为负，配合 `origin` 的
+  颜色/文本/模板定位结果也会得到正确的 `screenX/screenY`。`screen.shot(monitor=N)` 的 `N` 来自
+  `screen.info()["monitors"]` 的 `index`（从 1 开始，主屏在前）。
 
 ## 4. 观察优先，坐标兜底
 

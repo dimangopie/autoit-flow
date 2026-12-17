@@ -135,6 +135,8 @@ Switch $sCommand
 		_CmdInputMove($vParams)
 	Case "input.drag"
 		_CmdInputDrag($vParams)
+	Case "input.stroke"
+		_CmdInputStroke($vParams)
 	Case "input.key"
 		_CmdInputKey($vParams)
 	Case "input.type"

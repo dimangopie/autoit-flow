@@ -37,6 +37,7 @@ screenshots are **physical screen pixels** (DPI-aware).
    coordinates by default.
 3. **Act**: activate the window if needed (`af.windows.activate(process="...")`), then
    `af.input.click(...)`, `af.input.key(...)`, `af.input.type(...)`, `af.input.drag(...)`,
+   `af.input.stroke(...)`,
    `af.input.set_text(...)`.
 4. **Verify**: take a new screenshot / OCR / window list; never assume the action landed.
 5. On error catch `autoit_flow.AfError` and read `code`, `message`, `hint`, `details`.
@@ -223,6 +224,8 @@ with Runtime() as af:
     af.input.key("ctrl+s", process="notepad.exe")
     af.input.type("hello", process="notepad.exe")
     af.input.drag(from_={"x": 100, "y": 100}, to={"x": 400, "y": 300})
+    af.input.drag(from_={"x": 100, "y": 100}, to={"x": 400, "y": 300}, speed=800)
+    af.input.stroke(points=[(100, 100), (300, 100), (300, 250)], speed=400)
     af.image.sample(shot["path"], x=20, y=20)
     af.image.sample(shot["path"], mode="average", rect={"x": 0, "y": 0, "width": 100, "height": 50})
     af.image.find(shot["path"], "#ff8800", tolerance=12, origin={"x": shot["x"], "y": shot["y"]})

@@ -33,7 +33,7 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
    `af.template.match(...)`、`af.detect.find(...)`（COCO 物体）。
 2. **Decide**：用 OCR/模板/颜色/selector/检测确定目标并取得屏幕坐标；通用 UI 按钮/文本优先 OCR/控件，
    图标或固定样式元素用模板，物体目标用 `detect`。
-3. **Act**：`af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)`。
+3. **Act**：`af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)` / `af.input.stroke(...)`。
 4. **Verify**：再次截图或 OCR，确认状态变化。
 5. **Reuse**：任务重复时，把成功步骤写成规范函数（定位函数、动作函数、验证函数），放到
    `automation/` 模块并组合调用；用单元测试或真机脚本验证后复用。

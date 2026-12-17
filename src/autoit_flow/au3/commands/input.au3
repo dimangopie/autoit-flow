@@ -480,6 +480,51 @@ Func _MoveSmooth($iFromX, $iFromY, $iToX, $iToY, $iDurationMs, $iSteps)
 	_MouseMoveAbs($iToX, $iToY)
 EndFunc
 
+; Move along a polyline while the mouse button is held. Steps are distributed
+; evenly over the total duration so speed does not jump at segment boundaries.
+Func _MoveStrokePath($aPoints, $iDurationMs, $iSteps)
+	Local $iCount = UBound($aPoints)
+	Local $aSegLen[$iCount - 1]
+	Local $fTotal = 0
+	For $i = 1 To $iCount - 1
+		Local $dx = $aPoints[$i][0] - $aPoints[$i - 1][0]
+		Local $dy = $aPoints[$i][1] - $aPoints[$i - 1][1]
+		Local $len = Sqrt($dx * $dx + $dy * $dy)
+		$aSegLen[$i - 1] = $len
+		$fTotal += $len
+	Next
+	If $fTotal <= 0 Then
+		_MouseMoveAbs($aPoints[$iCount - 1][0], $aPoints[$iCount - 1][1])
+		Return
+	EndIf
+	Local $t0 = TimerInit()
+	For $s = 1 To $iSteps
+		Local $fDist = $fTotal * $s / $iSteps
+		Local $acc = 0
+		Local $si = $iCount - 2
+		For $i = 0 To $iCount - 2
+			If $fDist <= $acc + $aSegLen[$i] Then
+				$si = $i
+				ExitLoop
+			EndIf
+			$acc += $aSegLen[$i]
+		Next
+		Local $f = 0
+		If $aSegLen[$si] > 0 Then $f = ($fDist - $acc) / $aSegLen[$si]
+		If $f < 0 Then $f = 0
+		If $f > 1 Then $f = 1
+		Local $ix = Round($aPoints[$si][0] + ($aPoints[$si + 1][0] - $aPoints[$si][0]) * $f)
+		Local $iy = Round($aPoints[$si][1] + ($aPoints[$si + 1][1] - $aPoints[$si][1]) * $f)
+		_MouseMoveAbs($ix, $iy)
+		If $iDurationMs > 0 Then
+			Local $iTarget = $iDurationMs * $s / $iSteps
+			Local $iWait = $iTarget - TimerDiff($t0)
+			If $iWait > 1 Then Sleep($iWait)
+		EndIf
+	Next
+	_MouseMoveAbs($aPoints[$iCount - 1][0], $aPoints[$iCount - 1][1])
+EndFunc
+
 Func _CmdInputMove($p)
 	If Not _Has($p, "x") Or Not _Has($p, "y") Then
 		_Fail("USAGE_ERROR", "x and y are required")
@@ -554,6 +599,66 @@ Func _CmdInputDrag($p)
 	$dTo.Item("y") = $iToY
 	$d.Item("from") = $dFrom
 	$d.Item("to") = $dTo
+	$d.Item("durationMs") = $iDuration
+	$d.Item("steps") = $iSteps
+	_Ok($d)
+EndFunc
+
+Func _CmdInputStroke($p)
+	Local $vPoints = _Get($p, "points", Null)
+	If Not IsArray($vPoints) Or UBound($vPoints) < 2 Then
+		_Fail("USAGE_ERROR", "points must be an array of at least two {x,y} points")
+		Return
+	EndIf
+	Local $aPts[UBound($vPoints)][2]
+	For $i = 0 To UBound($vPoints) - 1
+		Local $vPt = $vPoints[$i]
+		If Not IsObj($vPt) Or Not _Has($vPt, "x") Or Not _Has($vPt, "y") Then
+			_Fail("USAGE_ERROR", "points[" & $i & "] requires numeric x and y")
+			Return
+		EndIf
+		$aPts[$i][0] = Round(_ToNum(_Get($vPt, "x", 0)))
+		$aPts[$i][1] = Round(_ToNum(_Get($vPt, "y", 0)))
+	Next
+	Local $iDuration = _ToNum(_Get($p, "durationMs", 300), 300)
+	If $iDuration <= 0 Then $iDuration = 300
+	Local $iSteps = _ToNum(_Get($p, "steps", 0), 0)
+	If $iSteps <= 0 Then
+		$iSteps = Round($iDuration / 8)
+		If $iSteps < 20 Then $iSteps = 20
+	EndIf
+	If $iSteps > 2000 Then $iSteps = 2000
+	Local $sButton = _Get($p, "button", "left")
+	If Not IsString($sButton) Then $sButton = "left"
+	Local $iFlag = _MouseButtonFlags($sButton)
+	If $iFlag = 0 Then
+		_Fail("USAGE_ERROR", "unsupported mouse button: " & $sButton)
+		Return
+	EndIf
+	Local $aMods = _ParseMods(_Get($p, "mods", ""))
+	_MouseMoveAbs($aPts[0][0], $aPts[0][1])
+	Sleep(40)
+	_ModsDown($aMods)
+	_MouseDown($iFlag, 0)
+	Sleep(30)
+	_MoveStrokePath($aPts, $iDuration, $iSteps)
+	Sleep(40)
+	_MouseUp($iFlag, 0)
+	Sleep(15)
+	_ModsUp($aMods)
+	Local $d = _NewDict()
+	$d.Item("pointCount") = UBound($aPts)
+	$d.Item("durationMs") = $iDuration
+	$d.Item("steps") = $iSteps
+	$d.Item("button") = $sButton
+	Local $dStart = _NewDict()
+	$dStart.Item("x") = $aPts[0][0]
+	$dStart.Item("y") = $aPts[0][1]
+	Local $dEnd = _NewDict()
+	$dEnd.Item("x") = $aPts[UBound($aPts) - 1][0]
+	$dEnd.Item("y") = $aPts[UBound($aPts) - 1][1]
+	$d.Item("start") = $dStart
+	$d.Item("end") = $dEnd
 	_Ok($d)
 EndFunc
 
