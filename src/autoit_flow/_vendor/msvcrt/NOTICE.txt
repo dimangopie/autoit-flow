@@ -1,0 +1,17 @@
+Microsoft Visual C++ 2015-2022 Redistributable (x64) runtime DLLs
+
+Files bundled for app-local loading:
+  vcruntime140.dll
+  vcruntime140_1.dll
+  msvcp140.dll
+  msvcp140_1.dll
+
+Version: 14.52.37025.0
+Source: Microsoft Visual C++ Redistributable installed on the packaging machine.
+
+These redistributable files are included under the Microsoft Visual Studio
+redistribution terms. See:
+https://visualstudio.microsoft.com/license-terms/
+
+They are preloaded by autoit_flow._vcrt on Windows so ONNX Runtime does not
+require a machine-wide VC++ Redistributable installation.

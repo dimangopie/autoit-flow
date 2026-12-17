@@ -20,6 +20,8 @@ python -m pip install -e .
 依赖为 Pillow、numpy、onnxruntime、rapidocr-onnxruntime；AutoIt 脚本随 Python 包一起安装，
 RapidOCR 的 PP-OCRv4 ONNX 模型已包含在 `rapidocr-onnxruntime` 包内，无需额外下载 Windows OCR 语言包，
 无需单独构建。
+wheel 已随包携带 Microsoft Visual C++ 2015-2022 x64 运行库（vcruntime140/msvcp140 系列 DLL），
+导入库时自动以 app-local 方式加载，因此目标机器不需要预装 VC++ Redistributable。
 数据目录默认是 `%APPDATA%\autoit-flow\`，可用环境变量 `AF_HOME` 覆盖。目录中包含 `config.json`、
 `traces/`、`templates/`、`models/`、`screenshots/`、`logs/`。
 

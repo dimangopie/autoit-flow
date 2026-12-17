@@ -14,6 +14,7 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），没有 CLI、HT
 | `src/autoit_flow/selector.py`、`permissions.py` | 选择器解析、窗口匹配、L2 权限白名单 |
 | `src/autoit_flow/config.py`、`traces.py`、`errors.py` | 配置、轨迹、`AfError` 错误模型 |
 | `src/autoit_flow/executor.py`、`au3/**` | AutoIt 执行器客户端与随包分发的 `.au3` 脚本 |
+| `src/autoit_flow/_vcrt.py`、`_vendor/msvcrt/**` | Windows 下预加载随包的 VC++ x64 运行库 DLL（ONNX Runtime 用），避免依赖系统 VC++ Redistributable |
 | `tests/python/**` | Python 单元/组件测试（不依赖真实 AutoIt 的用例使用临时数据目录） |
 
 ## 2. Runtime 与错误约定

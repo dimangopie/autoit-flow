@@ -41,6 +41,8 @@ with Runtime() as af:
 环境要求：Windows、Python >= 3.10、AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe`
 与 `C:\Program Files (x86)\AutoIt3\AutoIt3.exe`，可用 `AF_AUTOIT` 或配置项 `config.autoItPath` 覆盖）。
 运行时数据在 `%APPDATA%\autoit-flow\`（可用 `AF_HOME` 覆盖）。
+发布 wheel 随包携带 Microsoft Visual C++ 2015-2022 x64 运行库 DLL（`vcruntime140` / `msvcp140` 系列），
+导入 `autoit_flow` 时自动从包内加载，目标机器无需额外安装 VC++ Redistributable；Windows 10/11 自带 UCRT。
 
 ## 当前状态
 
