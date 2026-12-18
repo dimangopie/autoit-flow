@@ -1,14 +1,18 @@
-"""Reusable desktop-automation functions built on the AutoIt Flow Python API.
+"""Reusable desktop-automation action functions built on the AutoIt Flow Python API.
 
 Functions exchange data through explicit arguments and return values: a locator
 returns a hit dictionary, and the caller passes that dictionary to ``click_hit``
 or inspects its fields. Plain Python calls pass those values directly. Copy this
 module into ``automation/`` and add app-specific helpers.
+
+Terminology: an action is a reusable function that composes commands (for example
+``click_text`` = ``find_text`` + ``input.click``); ``command`` is a single Runtime
+primitive. Locators wait with ``watch.wait`` instead of a fixed sleep; a short
+sleep remains acceptable for backoff or animation timing when needed.
 """
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from autoit_flow import AfError, Runtime
@@ -41,26 +45,27 @@ def find_text(
     Raises:
         AfError: ``TARGET_NOT_FOUND`` when the text never appears before timeout.
     """
-    deadline = time.monotonic() + timeout_ms / 1000
-    while True:
-        shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
-        hit = af.ocr.find(
-            text,
-            image=shot["path"],
+    try:
+        event = af.watch.wait(
+            "ocr",
+            text=text,
             lang=lang,
             occurrence=occurrence,
-            origin={"x": shot["x"], "y": shot["y"]},
+            interval_ms=interval_ms,
+            where=lambda result: result["found"],
+            timeout_ms=timeout_ms,
+            **({"rect": rect} if rect else {}),
         )
-        if hit["found"]:
-            return hit
-        if time.monotonic() >= deadline:
-            raise AfError(
-                "TARGET_NOT_FOUND",
-                f'Text "{text}" was not found within {timeout_ms} ms',
-                hint="Take a fresh screenshot and inspect af.ocr.read(shot['path']).",
-                details={"text": text, "rect": rect, "timeoutMs": timeout_ms},
-            )
-        time.sleep(interval_ms / 1000)
+    except AfError as exc:
+        if exc.code != "TIMEOUT":
+            raise
+        raise AfError(
+            "TARGET_NOT_FOUND",
+            f'Text "{text}" was not found within {timeout_ms} ms',
+            hint="Take a fresh screenshot and inspect af.ocr.read(shot['path']).",
+            details={"text": text, "rect": rect, "timeoutMs": timeout_ms},
+        ) from exc
+    return event["value"]
 
 
 def click_hit(af: Runtime, hit: dict[str, Any]) -> dict[str, Any]:
@@ -91,26 +96,27 @@ def find_color(
     interval_ms: int = 250,
 ) -> dict[str, Any]:
     """Locate a connected region of ``color`` inside an optional screen rect."""
-    deadline = time.monotonic() + timeout_ms / 1000
-    while True:
-        shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
-        hit = af.image.find(
-            shot["path"],
-            color,
+    try:
+        event = af.watch.wait(
+            "color",
+            color=color,
             tolerance=tolerance,
             occurrence=occurrence,
-            origin={"x": shot["x"], "y": shot["y"]},
+            interval_ms=interval_ms,
+            where=lambda result: result["found"],
+            timeout_ms=timeout_ms,
+            **({"rect": rect} if rect else {}),
         )
-        if hit["found"]:
-            return hit
-        if time.monotonic() >= deadline:
-            raise AfError(
-                "TARGET_NOT_FOUND",
-                f'Color "{color}" was not found within {timeout_ms} ms',
-                hint="Sample the region with af.image.sample() or widen the tolerance.",
-                details={"color": color, "rect": rect, "tolerance": tolerance},
-            )
-        time.sleep(interval_ms / 1000)
+    except AfError as exc:
+        if exc.code != "TIMEOUT":
+            raise
+        raise AfError(
+            "TARGET_NOT_FOUND",
+            f'Color "{color}" was not found within {timeout_ms} ms',
+            hint="Sample the region with af.image.sample() or widen the tolerance.",
+            details={"color": color, "rect": rect, "tolerance": tolerance},
+        ) from exc
+    return event["value"]
 
 
 def click_color(af: Runtime, color: str, **kwargs: Any) -> dict[str, Any]:
@@ -151,32 +157,34 @@ def find_detection(
     """
     if occurrence < 1:
         raise AfError("USAGE_ERROR", "occurrence must be >= 1")
-    deadline = time.monotonic() + timeout_ms / 1000
-    while True:
-        shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
-        result = af.detect.find(
-            shot["path"],
+    try:
+        event = af.watch.wait(
+            "detect",
             classes=classes,
             model=model,
             conf=conf,
             iou=iou,
-            origin={"x": shot["x"], "y": shot["y"]},
+            interval_ms=interval_ms,
+            where=lambda result: len(result.get("detections") or []) >= occurrence,
+            timeout_ms=timeout_ms,
+            **({"rect": rect} if rect else {}),
         )
-        detections = sorted(result["detections"], key=lambda item: item["score"], reverse=True)
-        if len(detections) >= occurrence:
-            hit = dict(detections[occurrence - 1])
-            hit["found"] = True
-            hit["image"] = shot["path"]
-            hit["model"] = result["model"]
-            return hit
-        if time.monotonic() >= deadline:
-            raise AfError(
-                "TARGET_NOT_FOUND",
-                f'No detection matching classes={classes!r} within {timeout_ms} ms',
-                hint="Inspect the screenshot or lower conf / widen rect.",
-                details={"classes": classes, "rect": rect, "conf": conf, "timeoutMs": timeout_ms},
-            )
-        time.sleep(interval_ms / 1000)
+    except AfError as exc:
+        if exc.code != "TIMEOUT":
+            raise
+        raise AfError(
+            "TARGET_NOT_FOUND",
+            f'No detection matching classes={classes!r} within {timeout_ms} ms',
+            hint="Inspect the screenshot or lower conf / widen rect.",
+            details={"classes": classes, "rect": rect, "conf": conf, "timeoutMs": timeout_ms},
+        ) from exc
+    result = event["value"]
+    detections = sorted(result["detections"], key=lambda item: item["score"], reverse=True)
+    hit = dict(detections[occurrence - 1])
+    hit["found"] = True
+    hit["image"] = result.get("image")
+    hit["model"] = result.get("model")
+    return hit
 
 
 def click_detection(af: Runtime, classes: str | list[str] | None = None, **kwargs: Any) -> dict[str, Any]:

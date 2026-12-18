@@ -2,6 +2,8 @@
 
 AutoIt Flow **不提供流程引擎**：没有 YAML/JSON flow pack，也没有 `af.flows`、`flow.run` 或 `flow.call`。
 重复的操作应沉淀为普通的 **Python 代码/函数**，由 Agent 按 skill 规范编写、导入和组合。
+面向用户和 Agent 时，**动作（action）** 指一组**指令（command）** 组合成、对应可复用函数的能力
+（如 `click_text`）；`command` 是单条底层调用，`handler` 是其实现。保留 `af.action_names()` 名称。
 
 ## 1. 为什么要用函数而不是流程 DSL
 
@@ -22,7 +24,8 @@ tests/
   test_common.py   # 合成图片或 fake Runtime 单测
 ```
 
-`examples/reusable_functions.py` 是一份可直接复制的最小实现。
+`examples/reusable_functions.py` 是一份可直接复制的最小实现；`examples/action_template.py`
+是更短的动作函数模板（用 `watch.wait` 等待状态，而不是固定 `sleep`）。
 
 ## 3. 函数规范（摘要）
 
@@ -32,10 +35,12 @@ tests/
 2. 第一个参数为 `af: Runtime`（或把 Runtime 放在小类里），其余语义参数使用 keyword-only。
 3. 输入用语义参数：`text`、`color`、`selector`、`rect`、`tolerance`、`lang`、`occurrence`、
    `timeout_ms`；不要在通用函数里写死 `x`/`y`。
-4. 定位函数内部按截止时间重试，超时抛出 `AfError`（如 `TARGET_NOT_FOUND`），并附带 `hint`/`details`。
+4. 定位函数优先用 `watch.wait` / `watch.iter` 观察并等待，超时抛出 `AfError`（如 `TARGET_NOT_FOUND`），
+   并附带 `hint`/`details`。
 5. 返回结构化证据（`screenX/screenY`、`bbox`、`shot` 等）；调用方直接使用观察产生的坐标。
 6. 通过调用组合复用：`click_text` 调 `find_text` 并把返回的命中结果作为参数传给 `click_hit`；应用脚本再调 `click_text`/`find_color`/`verify_text`。
-7. 有副作用的函数要做后置验证；不要用固定 `sleep` 猜 UI 就绪。
+7. 有副作用的函数要做后置验证；建议减少使用时间间隔做触发，优先观察状态；固定 `sleep` 在退避、
+   动画时序等场景仍可使用，不强制禁止。
 8. 在 docstring 中写清前提、返回值、异常、副作用以及测试过的分辨率和 DPI。
 
 ## 4. 函数组合示例（参数传递）

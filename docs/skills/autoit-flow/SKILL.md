@@ -12,6 +12,12 @@ modules** that you write, import and test.
 
 Use it when you must **operate a GUI**, not when you can call an API directly.
 
+**Terminology (user/Agent facing):** an **action (动作)** is a reusable Python function
+that composes one or more **commands (指令)** — for example, `click_text` combines
+`find_text` with `input.click`. A **command** is a single Runtime capability such as
+`ocr.find` or `input.click`; a **handler** is that command's Python implementation.
+Keep the existing `af.action_names()` name; it lists the registered command names.
+
 ## Run
 
 Use Python with the package installed (`pip install -e .` in the project root):
@@ -77,7 +83,10 @@ relative to a window/anchor when possible, and document the tested resolution an
 
 ## Waiting and listening
 
-Do not guess readiness with fixed `sleep`. Choose the lightest watcher that observes the real state:
+Prefer observing real state over fixed time delays. This is a recommendation, not a ban:
+`time.sleep` is still fine for backoff between retries, animation timing, or when a fixed wait
+is genuinely required — just don't use it to guess whether the UI is ready. Use the helper
+template below to guide the observation-first style, and choose the lightest watcher:
 
 - **One-off condition**: `af.watch.wait(kind, where=..., timeout_ms=...)`; it returns the matching
   event (`event["value"]` is the snapshot) and raises `TIMEOUT` instead of hanging forever. The
@@ -137,7 +146,8 @@ short sequence of function calls with explicit arguments.
    with resolution/DPI.
 4. **Locators retry with a deadline**, then raise `AfError` (`TARGET_NOT_FOUND` or `TIMEOUT`) with
    a useful `hint`/`details`. Actions (click/key/type) stay separate and are called after the locator
-   returns. Don't use fixed `sleep` to guess UI readiness; observe or `wait.for_`.
+   returns. Prefer observing with `watch.wait` / `watch.iter` or `wait.for_`; a fixed `sleep` is
+   not forbidden for backoff or animation timing, but don't use it to guess readiness.
 5. **Return structured evidence**: the locator hit (including `screenX/screenY`, `bbox`, `found`).
    Callers pass the returned hit to a click helper (or pass its coordinates to
    `af.input.click(hit["screenX"], hit["screenY"])`); never recompute them from a screenshot in the
@@ -158,7 +168,6 @@ short sequence of function calls with explicit arguments.
 ```python
 from __future__ import annotations
 
-import time
 from typing import Any
 from autoit_flow import AfError, Runtime
 
@@ -166,33 +175,43 @@ def find_text(
     af: Runtime,
     text: str,
     *,
+    window: dict[str, Any] | str | None = None,
     rect: dict[str, int] | None = None,
     occurrence: int = 1,
     timeout_ms: int = 3000,
-    interval_ms: int = 250,
 ) -> dict[str, Any]:
-    """Locate visible text; return its screen hit or raise TARGET_NOT_FOUND."""
-    deadline = time.monotonic() + timeout_ms / 1000
-    while True:
-        shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
-        hit = af.ocr.find(text, image=shot["path"], occurrence=occurrence,
-                          origin={"x": shot["x"], "y": shot["y"]})
-        if hit["found"]:
-            return {**hit, "shot": shot}
-        if time.monotonic() >= deadline:
-            raise AfError("TARGET_NOT_FOUND", f'Text "{text}" not found in {timeout_ms} ms',
-                          hint="Inspect af.ocr.read(shot['path']) and the search rect.",
-                          details={"text": text, "rect": rect})
-        time.sleep(interval_ms / 1000)
+    """Action: wait until OCR sees visible text; return the screen hit."""
+    capture = {"window": window} if window is not None else ({"rect": rect} if rect else {})
+    try:
+        event = af.watch.wait(
+            "ocr",
+            text=text,
+            occurrence=occurrence,
+            where=lambda result: result["found"],
+            timeout_ms=timeout_ms,
+            **capture,
+        )
+    except AfError as exc:
+        if exc.code != "TIMEOUT":
+            raise
+        raise AfError(
+            "TARGET_NOT_FOUND",
+            f'Text "{text}" not found within {timeout_ms} ms',
+            hint="Inspect af.ocr.read() on a fresh screenshot and the search area.",
+            details={"text": text, "window": window, "rect": rect},
+        ) from exc
+    return event["value"]
 
 def click_text(af: Runtime, text: str, **kwargs: Any) -> dict[str, Any]:
-    """Find text and click its center; returns the locator hit."""
+    """Action: find text and click its center; returns the locator hit."""
     hit = find_text(af, text, **kwargs)
     af.input.click(hit["screenX"], hit["screenY"])
     return hit
 ```
 
-A complete copyable version is in `examples/reusable_functions.py` in the repository.
+The template deliberately waits with `watch.wait` instead of sleeping a fixed interval. A complete
+copyable version is in `examples/reusable_functions.py`; a shorter action-oriented template is
+`examples/action_template.py`.
 
 ### Composing a task
 

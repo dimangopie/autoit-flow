@@ -13,6 +13,10 @@ with Runtime() as af:
 ```
 
 - 方法返回 `dict`/`list` 数据（失败时抛出 `autoit_flow.AfError`，含 `code`、`message`、`hint`、`details`）。
+- 术语约定：面向用户和 Agent 时，**动作（action）** 指一条或多条**指令（command）** 的组合，
+  通常对应一个可复用 Python 函数（例如 `click_text` = `find_text` + `input.click`）；
+  **指令（command）** 是 Runtime 注册的单条底层能力，**handler** 是该指令的 Python 实现。
+  `af.action_names()` 保留现有名称，返回已注册的指令名。
 - 每次动作都会写入轨迹；`af.last_trace_id` 保存最近一次 trace id，可用
   `af.traces.recent()`、`af.traces.show(trace_id)` 排查。
 - 路径建议使用绝对路径；坐标和截图均为**物理屏幕像素**。
@@ -233,6 +237,10 @@ with Runtime() as af:
 
 `af.watch` 在 Python 进程内完成监听，不启动额外服务。它提供三类方式：
 
+时间间隔只作为建议：优先用 `watch.wait` / `watch.iter` 观察真实状态，减少用固定 `sleep`
+猜测 UI 就绪；轮询退避、动画时序等确需等待固定时间的场景仍可使用 `sleep`，并不强制禁止。
+可直接使用 `examples/action_template.py` 中的动作函数模板（`wait_text` / `click_text`）。
+
 | 方式 | 用法 | 适用场景 |
 | --- | --- | --- |
 | 轮询监听 | `af.watch.wait/iter/start(kind, ...)` | 循环调用窗口、OCR、颜色、模板、检测、UIA、进程或文件观察，并与上次快照比较 |
@@ -291,7 +299,7 @@ with Runtime() as af:
   返回真即命中。`include_initial=True` 先产出首次快照。`errors="skip"` 忽略单次观察失败，默认直接抛错。
 - `wait(kind, where=None, mode="match", timeout_ms=None, **options)`：阻塞到命中并返回事件对象
   （与 `iter` 相同，`event["value"]` 是命中时的快照）；超时抛 `TIMEOUT`。适合“等按钮出现再说”
-  的脚本，不需要自己写 `sleep` 轮询。
+  的脚本，推荐优先用它代替手写 `sleep` 轮询。
 - `start(kind, callback=None, **options)`：后台线程监听并返回 `WatchHandle`，`stop()`/`close()` 停止，
   `join(timeout_ms)` 等待，`last_event`/`events`/`error` 可查看状态。回调抛错会保存到 `error`。
 - `event` 统一结构：`kind`、`changed`、`matched`、`value`、`fingerprint`、`previous`、`at`、`elapsedMs`；

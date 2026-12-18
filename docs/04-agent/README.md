@@ -9,6 +9,7 @@ Skill 随项目一起发行，位于：
 - [docs/skills/autoit-flow/SKILL.md](../skills/autoit-flow/SKILL.md)：完整操作手册与编码规范
 - [docs/skills/autoit-flow/references/function-cookbook.md](../skills/autoit-flow/references/function-cookbook.md)：函数配方与参数传递示例
 - [examples/reusable_functions.py](../../examples/reusable_functions.py)：可直接复制的可复用函数
+- [examples/action_template.py](../../examples/action_template.py)：动作（action = command 组合）函数模板
 
 如果 Agent 支持 skill 目录，把 `docs/skills/autoit-flow/` 复制或安装到它的 skill 目录即可
 （在 DSH 项目中通常放到 `.dsh/skills/autoit-flow/`，然后重新加载 skill）。
@@ -26,6 +27,10 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 4. **每次动作后验证**：重新截图 / OCR / 查窗口状态，不要假设操作生效。
 5. **安全边界**：`process.start` / `process.kill` 需要 L2 白名单；遇到 `NEEDS_APPROVAL`
    请求用户放行。
+
+术语上，面向用户和 Agent 的**动作（action）** 指一条或多条**指令（command）** 的组合及对应函数
+（例如 `click_text`）；`command` 是 Runtime 的单条底层调用，`handler` 是其实现。保留
+`af.action_names()` 现有名称，不新增或改名为 `command_names()`。
 
 ## 3. Agent 工作循环
 

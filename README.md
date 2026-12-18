@@ -15,6 +15,7 @@
 - [Agent skill](docs/skills/autoit-flow/SKILL.md)：随项目发行的完整 playbook（含编写规范）
 - [函数配方](docs/skills/autoit-flow/references/function-cookbook.md)：OCR/颜色/YOLO 检测/选区/函数复用配方
 - [示例函数](examples/reusable_functions.py)：可直接复制的定位/点击 helper
+- [动作函数模板](examples/action_template.py)：用 `watch.wait` 等待状态、避免固定 sleep 的 action 模板
 - [实现契约](docs/reference/CONTRACTS.md)：模块接口与协议（开发者参考）
 - [测试报告](docs/testing/TEST-REPORT.md)：真实场景验证记录
 - [项目规划](PLAN.md)

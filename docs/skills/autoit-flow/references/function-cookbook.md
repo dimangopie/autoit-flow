@@ -67,23 +67,22 @@ with Runtime() as af:
 ## 4. Make them reusable functions
 
 ```python
-import time
 from autoit_flow import Runtime, AfError
 
 def find_color(af: Runtime, color: str, *, rect=None, tolerance: int = 12,
                occurrence: int = 1, timeout_ms: int = 3000) -> dict:
     """Return the first matching connected region with screenX/screenY."""
-    deadline = time.monotonic() + timeout_ms / 1000
-    while True:
-        shot = af.screen.shot(rect=rect) if rect else af.screen.shot()
-        hit = af.image.find(shot["path"], color, tolerance=tolerance,
-                            occurrence=occurrence, origin={"x": shot["x"], "y": shot["y"]})
-        if hit["found"]:
-            return hit
-        if time.monotonic() >= deadline:
-            raise AfError("TARGET_NOT_FOUND", f'color "{color}" not found',
-                          details={"rect": rect, "tolerance": tolerance})
-        time.sleep(0.25)
+    capture = {"rect": rect} if rect else {}
+    try:
+        event = af.watch.wait(
+            "color", color=color, tolerance=tolerance, occurrence=occurrence,
+            where=lambda r: r["found"], timeout_ms=timeout_ms, **capture)
+    except AfError as exc:
+        if exc.code != "TIMEOUT":
+            raise
+        raise AfError("TARGET_NOT_FOUND", f'color "{color}" not found',
+                      details={"rect": rect, "tolerance": tolerance}) from exc
+    return event["value"]
 
 def click_hit(af: Runtime, hit: dict) -> dict:
     """Click a hit produced by a locator function."""
@@ -97,7 +96,9 @@ def click_color(af: Runtime, color: str, **kwargs) -> dict:
 ```
 
 Copy `examples/reusable_functions.py` into your project as a starting module, then add app helpers
-that call these functions.
+that call these functions. `examples/action_template.py` is a shorter action-oriented template.
+Waiting by observation through `watch.wait` is recommended; a fixed `sleep` is not forbidden for
+backoff or animation timing.
 
 ## 5. Pass data with function arguments
 
@@ -151,7 +152,8 @@ def watch_dialog_closed(af, title, timeout_ms=10000):
     raise TimeoutError(f"window did not close: {title}")
 ```
 
-- Prefer `watch.wait(..., where=...)` over `sleep` + repeated observation for one-off readiness.
+- Prefer `watch.wait(..., where=...)` over `sleep` + repeated observation for one-off readiness;
+  keep `sleep` only for backoff, animation timing, or genuinely time-based waits (not mandatory).
 - Use `watch.iter("frame", ..., change_threshold=0.02)` for games/custom-drawn UI; choose
   `change_threshold` relative to the scene's noise level.
 - `watch.start(..., callback=...)` returns a handle; stop it in `finally` and check `handle.error`.
@@ -163,7 +165,8 @@ def watch_dialog_closed(af, title, timeout_ms=10000):
 
 - No hidden state; pass values as function arguments.
 - No hard-coded coordinates unless isolated as a documented fallback.
-- Retries use a deadline and observation, not fixed `sleep` for readiness.
+- Retries wait on observation (e.g. `watch.wait`) rather than a fixed `sleep` for readiness; time
+  intervals are a recommendation to reduce, not a prohibition.
 - Every side-effecting helper returns evidence or verifies its result.
 - Paths are absolute; screenshots/OCR results stay inspectable.
 - L2 actions (`process.start/kill`) require user-approved allowlist entries.
