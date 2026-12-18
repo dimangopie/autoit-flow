@@ -56,6 +56,9 @@ AutoIt、YOLO 模型与 Agent skill，解压即可使用，见 `release/` 下的
   支持选区裁剪、放大、灰度、对比度、锐化和二值化预处理，返回坐标始终映射回原图；
   不再依赖 Windows OCR 语言包或 PowerShell 脚本。
 - 默认检测模型为 YOLO11n（ONNX Runtime，COCO 80 类），没有模型时首次 `detect.find` 自动下载并校验到数据目录 `models/`。
+- `af.watch` 提供三种监听方式：Python 侧轮询（OCR/颜色/模板/检测/UIA/窗口/进程/文件）、
+  原生 WinEvent 系统事件（窗口创建/销毁/前台切换/最小化等）和游戏画面差异监听（周期截图 + 像素变化比例）。
+  支持变化流 `iter`、条件等待 `wait` 和后台回调 `start`，详见 [02 API 与观察](docs/02-commands/README.md#38-监听-watch)。
 - `examples/decision_loop.py` 提供最小“观察→决策→执行→验证”循环和 Slay the Spire 2 菜单示例；
   `examples/random_game_benchmark.py` 可运行可复现的随机多局基准，记录完成率、状态识别准确率、
   动作成功率、延迟与失败明细。

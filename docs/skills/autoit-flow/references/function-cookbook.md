@@ -136,7 +136,30 @@ Guidelines for composed code:
 5. Run the composed script on the real app; verify postconditions by observing again.
 6. Record prerequisites, tested screen resolution/DPI and side effects in docstrings or a README.
 
-## 7. Checklist
+## 7. Wait and watch
+
+```python
+def wait_and_click(af, text, window=None, timeout_ms=10000):
+    hit = af.watch.wait("ocr", text=text, window=window,
+                        where=lambda r: r["found"], timeout_ms=timeout_ms)
+    return af.input.click(hit["value"]["screenX"], hit["value"]["screenY"])
+
+def watch_dialog_closed(af, title, timeout_ms=10000):
+    for ev in af.watch.system(events=["destroy"], timeout_ms=timeout_ms):
+        if ev["window"]["title"] == title:
+            return ev
+    raise TimeoutError(f"window did not close: {title}")
+```
+
+- Prefer `watch.wait(..., where=...)` over `sleep` + repeated observation for one-off readiness.
+- Use `watch.iter("frame", ..., change_threshold=0.02)` for games/custom-drawn UI; choose
+  `change_threshold` relative to the scene's noise level.
+- `watch.start(..., callback=...)` returns a handle; stop it in `finally` and check `handle.error`.
+- System hooks are fast and event-driven for window lifecycle; polling watchers are the fallback for
+  visual/text/control state. Chain watchers in a helper rather than expecting one watcher to watch
+  multiple kinds at once.
+
+## 8. Checklist
 
 - No hidden state; pass values as function arguments.
 - No hard-coded coordinates unless isolated as a documented fallback.

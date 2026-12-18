@@ -29,6 +29,7 @@ with Runtime() as af:
 | `input` | `af.input.click(500, 300)` / `af.input.key("ctrl+s")` / `af.input.type("你好")` | 鼠标、键盘、文本、拖拽、连续轨迹 |
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | 需要 L2 白名单放行 |
 | `wait` | `af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=10000)` | 等待窗口/文件/进程状态 |
+| `watch` | `af.watch.wait("ocr", text="开始", where=lambda r: r["found"], window=...)` | 监听变化、等待条件、系统事件与后台回调 |
 | `clipboard` | `af.clipboard.set("hello")` / `af.clipboard.get()` | 剪贴板文本 |
 | `ocr` | `af.ocr.read(path, scale="auto")` / `af.ocr.find("开始", image=path)` | OCR 文本读取与定位（支持选区/预处理） |
 | `template` | `af.template.capture(...)` / `af.template.match("按钮", image=path)` | 模板截图、匹配与屏幕坐标映射 |
@@ -227,6 +228,83 @@ with Runtime() as af:
   `input.*` 已使用虚拟桌面绝对坐标，`screen.shot(rect=...)` 返回的 `x/y` 可为负，配合 `origin` 的
   颜色/文本/模板定位结果也会得到正确的 `screenX/screenY`。`screen.shot(monitor=N)` 的 `N` 来自
   `screen.info()["monitors"]` 的 `index`（从 1 开始，主屏在前）。
+
+### 3.8 监听 watch
+
+`af.watch` 在 Python 进程内完成监听，不启动额外服务。它提供三类方式：
+
+| 方式 | 用法 | 适用场景 |
+| --- | --- | --- |
+| 轮询监听 | `af.watch.wait/iter/start(kind, ...)` | 循环调用窗口、OCR、颜色、模板、检测、UIA、进程或文件观察，并与上次快照比较 |
+| 系统事件 | `af.watch.system(...)` | 原生 WinEvent Hook 监听窗口创建/销毁、前台切换、焦点、显示/隐藏、最小化等，响应快且不轮询 |
+| 画面监听 | `af.watch.*("frame", ...)` | 周期截取窗口/区域画面，做像素变化比例分析，适合游戏等自绘 UI |
+
+所有轮询监听都支持 `kind`：`window`、`process`、`file`、`ocr`、`color`、`template`、`detect`、
+`frame`、`uia`。观察参数与对应 API 同名，例如 `text`、`color`、`template`、`classes`、`image`、
+`window`、`rect`、`origin`；不传 `image`/`window` 时实时截取整屏。
+
+```python
+with Runtime() as af:
+    # 等待文字出现；超时抛 TIMEOUT，可捕获后重试或返回失败
+    hit = af.watch.wait("ocr", text="开始", window={"title": "*My Game*"},
+                        where=lambda r: r["found"], timeout_ms=10000)
+
+    # 颜色匹配/变化（where 过滤满足条件的快照）
+    red = af.watch.wait("color", color="#e74c3c", tolerance=8, window="...",
+                        where=lambda r: r["found"], timeout_ms=5000)
+
+    # 变化流：每次指纹变化产生一个事件，直到 timeout/max_events
+    for event in af.watch.iter("ocr", text="开始", window="...",
+                               interval_ms=200, max_events=3, timeout_ms=20000):
+        print(event["changed"], event["value"]["found"])
+
+    # 游戏画面：每 150ms 截窗口，变化比例超过 2% 才产出事件
+    for event in af.watch.iter("frame", window={"title": "*Slay the Spire 2*"},
+                               interval_ms=150, change_threshold=0.02,
+                               pixel_threshold=25, max_events=5):
+        print(event["value"]["changeRatio"])
+
+    # 后台回调：在监听线程运行；回调抛错会记入 handle.error 并停止
+    handle = af.watch.start(
+        "template", template="确认按钮", window="...", mode="match",
+        where=lambda r: r["found"], interval_ms=250,
+        callback=lambda event: print("find confirm", event["value"]["center"]),
+    )
+    try:
+        handle.join(timeout_ms=30000)
+        if handle.error:
+            print("callback error", handle.error)
+    finally:
+        handle.stop()
+
+    # 原生系统事件：事件名 foreground/create/destroy/show/hide/focus/
+    # namechange/movesize/locationchange/minimize/minimizeend
+    with af.watch.system(events=["foreground", "create", "destroy"],
+                         window_only=True) as sys_watch:
+        for event in sys_watch.iter(timeout_ms=5000, max_events=5):
+            print(event["event"], event["window"]["title"], event["window"]["pid"])
+```
+
+- `iter(kind, where=None, mode="change", interval_ms=200, timeout_ms=None, max_events=None,
+  include_initial=False, fingerprint=None, errors="raise", **options)`：生成器。默认只在快照指纹变化时产出
+  事件；`mode="match"` 只在 `where` 命中时产出；`where` 为接收快照/窗口信息/画面差异的 Python 谓词，
+  返回真即命中。`include_initial=True` 先产出首次快照。`errors="skip"` 忽略单次观察失败，默认直接抛错。
+- `wait(kind, where=None, mode="match", timeout_ms=None, **options)`：阻塞到命中并返回事件对象
+  （与 `iter` 相同，`event["value"]` 是命中时的快照）；超时抛 `TIMEOUT`。适合“等按钮出现再说”
+  的脚本，不需要自己写 `sleep` 轮询。
+- `start(kind, callback=None, **options)`：后台线程监听并返回 `WatchHandle`，`stop()`/`close()` 停止，
+  `join(timeout_ms)` 等待，`last_event`/`events`/`error` 可查看状态。回调抛错会保存到 `error`。
+- `event` 统一结构：`kind`、`changed`、`matched`、`value`、`fingerprint`、`previous`、`at`、`elapsedMs`；
+  系统事件额外有 `event` 名称和 `window` 信息。`watch.wait("window", where=lambda w: w.get("found"), ...)`
+  的 `value` 是窗口结果，`watch.wait("ocr", ...)` 的 `value` 是完整 OCR 结果（含 `found`/`matches`）。
+- `mode="change"` 默认不套用“命中”谓词，任何变化（包括 `found` 从真变假）都会产出；需要过滤时传
+  `where`。`frame` 的变化由 `change_threshold`（0–1，默认 0.01）和 `pixel_threshold`（0–255，默认 20）
+  控制，同时可通过 `timeout_ms`、`max_events` 限制运行时间。
+- `af.watch.system(...)` 使用原生 WinEvent Hook（`SetWinEventHook`），由独立线程接收并派发事件；
+  `window_only=True` 默认过滤掉非窗口/不可见事件，`include_children` 控制子窗口。系统事件监听目前为
+  Windows 实现，停止时记得 `stop()` 或使用 `with`。
+- 回调运行在监听线程，不要在回调里做长时间阻塞操作；需要串联后续动作时，可在回调中设置 `Event`
+  或把事件放入队列，由主线程执行输入动作。
 
 ## 4. 观察优先，坐标兜底
 

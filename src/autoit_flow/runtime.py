@@ -25,8 +25,9 @@ from .errors import AfError
 from .executor import ExecutorClient, default_dispatch_script
 from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
+from .watch import WatchAPI
 
-VERSION = "0.4.4"
+VERSION = "0.5.0"
 
 
 class RequestContext:
@@ -79,6 +80,7 @@ class Runtime:
         self._executor: ExecutorClient | None = None
         self._executor_key: tuple[str, str] | None = None
         self._handlers: dict[str, Any] = {}
+        self._watches: list[Any] = []
         if config:
             update_config(self.data_dir, config)
         self._detector = DetectionEngine(self)
@@ -97,6 +99,7 @@ class Runtime:
         self.detect = DetectAPI(self)
         self.template = TemplateAPI(self)
         self.uia = UiaAPI(self)
+        self.watch = WatchAPI(self)
         self.config = ConfigAPI(self)
         self.traces = TracesAPI(self)
         self.trace = self.traces
@@ -106,6 +109,15 @@ class Runtime:
 
     def close(self) -> None:
         self._stop_event.set()
+        for watcher in list(self._watches):
+            try:
+                if hasattr(watcher, "close"):
+                    watcher.close()
+                else:
+                    watcher.stop()
+            except Exception:
+                pass
+        self._watches.clear()
         self._detector.close()
         if self._executor is not None:
             self._executor.close()
@@ -120,6 +132,11 @@ class Runtime:
 
     def stop(self) -> None:
         self._stop_event.set()
+        for watcher in list(self._watches):
+            try:
+                watcher.stop()
+            except Exception:
+                pass
 
     # -- configuration / executor -----------------------------------------
 

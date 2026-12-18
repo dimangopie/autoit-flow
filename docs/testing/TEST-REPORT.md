@@ -95,9 +95,27 @@ python -m unittest discover -s tests/python -v   # 34 passed
 说明：`durationMs` 只计算插值移动阶段；实际 down→up 时长还会多出约 70–90ms 的鼠标按下、抬起和固定
 Sleep 开销，脚本中对这部分留有独立容差。
 
-发布验证：已重新构建 `autoit_flow-0.4.4-py3-none-win_amd64.whl` 和
-`release/autoit-flow-portable-0.4.4-win64.zip`；便携包自检输出
-`{"version":"0.4.4","healthy":true,"stroke":true}`，确认包含 `input.stroke`。
+## 7. 监听 watch
+
+日期：2026-12-18。目标：验证三层监听（Python 轮询、原生 WinEvent 系统事件、游戏画面差异）可用。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 轮询单测 `tests/python/test_watch.py` | 7 项通过：OCR 变化流（含 `found=false` 变化）、颜色等待与捕获 origin 映射、文件回调与 stop、frame 像素差异、TIMEOUT、系统事件名校验 |
+| 真实窗口轮询 | 用 WinForms `AF Watch Live` 窗口实测 `rt.watch.wait("window", title="AF Watch Live", where=..., timeout_ms=8000)`，收到事件 `found=true` |
+| 原生系统事件 | `watch_system_probe.py` 启动 `AF Watch Probe` WinForms 窗口，实测收到 `create` / `foreground` / `destroy`，窗口标题和进程 `powershell.exe` 正确 |
+| 全量 Python 单测 | `python -m unittest discover -s tests/python -v`：41 tests，36.5s，全部通过（含现有 UIA/模板/OCR/检测/输入/多屏测试） |
+
+复现测试脚本：`artifacts/tmp/watch_form_live.ps1`、`artifacts/tmp/watch_form.ps1`、
+`artifacts/tmp/watch_system_probe.py`。
+语义说明：`watch.wait/iter` 产出统一事件对象（`event["value"]` 为观察快照）；`mode="change"` 默认
+对任何指纹变化产出事件，只有显式传入 `where` 才过滤；`mode="match"` 可使用默认谓词（如
+`found`/`detections`）。回调在监听线程运行，需通过 `stop()`/`close()` 停止并检查 `handle.error`。
+
+发布验证：已重新构建 `autoit_flow-0.5.0-py3-none-win_amd64.whl` 和
+`release/autoit-flow-portable-0.5.0-win64.zip`；便携包自检输出
+`healthy: True version: 0.5.0`、`OCR backend: rapidocr lines: 6`、`YOLO detections: 2`，
+并确认 `rt.watch.iter`、`rt.watch.system` 可用（包含 0.4.4 已有的 `input.stroke` 能力）。
 
 ## 结论与观察
 
@@ -109,3 +127,6 @@ Sleep 开销，脚本中对这部分留有独立容差。
   游戏中定制渲染 UI 不一定能通过 OCR 文本命中。
 - 后续建议：模板匹配/检测模型、OCR 预处理（放大/阈值）、按窗口捕获与重试等待；测试时注意 DPI 与
   窗口位置（物理像素坐标、截图 origin）。
+- 监听能力：常驻轮询会持续占用 CPU/CPU 推理（尤其 OCR/YOLO/frame），应按需选择 `interval_ms`、
+  `timeout_ms` 并优先使用窗口/文件/系统事件；对游戏自绘画面可用 `frame` 差异做低开销触发，再在
+  触发时调用 OCR/模板/检测确认。当前不提供 UIA 事件订阅，`uia` 监听为轮询实现。

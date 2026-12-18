@@ -75,6 +75,32 @@ Only fall back to literal coordinates when no observation can identify the targe
 verify with a fresh screenshot, keep the coordinate in the smallest possible helper, derive it
 relative to a window/anchor when possible, and document the tested resolution and DPI.
 
+## Waiting and listening
+
+Do not guess readiness with fixed `sleep`. Choose the lightest watcher that observes the real state:
+
+- **One-off condition**: `af.watch.wait(kind, where=..., timeout_ms=...)`; it returns the matching
+  event (`event["value"]` is the snapshot) and raises `TIMEOUT` instead of hanging forever. The
+  predicate receives the snapshot and can combine fields, e.g.
+  `lambda r: r["found"] and r["centerX"] > 800`.
+- **Change stream**: `af.watch.iter(kind, ...)` yields on fingerprint changes. `mode="change"`
+  emits any change by default (including a target disappearing); `mode="match"` emits only when the
+  predicate is true. `include_initial=True` yields the starting snapshot first.
+- **Background callback**: `af.watch.start(kind, callback=..., ...)` returns a `WatchHandle`;
+  `stop()`/`close()` release the thread. Callbacks run on the watcher thread — keep them short,
+  set an `Event`/queue for follow-up work, and inspect `handle.error`.
+- **System events**: `af.watch.system(events=[...])` hooks WinEvents (fast window
+  create/destroy/foreground/focus/minimize events) without polling; use it when you wait for window
+  switches or dialogs to open, and always stop it (`with` block).
+- **Visual/game state**: OCR/color/template/detect watches poll the screen; `kind="frame"` compares
+  periodic window/rect captures (`change_threshold` and `pixel_threshold`) and is the right choice
+  when a game has no accessible controls and no stable text/color anchor.
+
+Pick `kind` from the observation that actually represents the state (`window`/`process`/`file` for
+lifecycle, `ocr`/`color`/`template`/`detect`/`uia` for UI, `frame` for custom-drawn scenes). Watchers
+do not compose multiple kinds in one call: chain waits/iterators in a helper function, and keep
+timeouts plus a clear failure path so an agent can recover.
+
 ## Writing reusable automation code
 
 When a sequence is repeated, hard to explain, or shared across scripts, **write Python functions
@@ -220,6 +246,15 @@ with Runtime() as af:
     af.windows.tree(process="notepad.exe")
     shot = af.screen.shot()                      # or rect={x,y,width,height} | monitor=N | window=...
     af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=15000)
+    hit = af.watch.wait("ocr", text="确认", window={"process": "notepad.exe"},
+                        where=lambda r: r["found"], timeout_ms=5000)
+    for ev in af.watch.iter("frame", window={"title": "*Game*"},
+                            change_threshold=0.02, max_events=3):
+        print(ev["value"]["changeRatio"])
+    handle = af.watch.start("color", callback=on_red, color="#e74c3c",
+                            window="...", interval_ms=200)
+    with af.watch.system(events=["foreground", "create", "destroy"]) as sw:
+        ev = next(sw.iter(timeout_ms=5000))
     af.input.click(shot["x"] + 100, shot["y"] + 100, double=True)
     af.input.key("ctrl+s", process="notepad.exe")
     af.input.type("hello", process="notepad.exe")
