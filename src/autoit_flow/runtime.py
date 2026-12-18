@@ -20,6 +20,7 @@ from .config import (
     resolve_autoit_path,
     update_config,
 )
+from .assets import bundled_autoit_path, bundled_skill_dir
 from .detect import DetectionEngine
 from .errors import AfError
 from .executor import ExecutorClient, default_dispatch_script
@@ -27,7 +28,7 @@ from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 from .watch import WatchAPI
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 
 class RequestContext:
@@ -145,6 +146,14 @@ class Runtime:
 
     def action_names(self) -> list[str]:
         return list(self._handlers.keys())
+
+    def skill_dir(self) -> str:
+        """Return the bundled Agent skill directory shipped in release wheels."""
+        path = bundled_skill_dir()
+        if not path.is_dir():
+            raise AfError("TARGET_NOT_FOUND", "The Agent skill is not bundled in this installation",
+                          hint="Use the offline release wheel, or read docs/skills/autoit-flow in the repository.")
+        return str(path)
 
     def _dispatch_path(self, cfg: dict[str, Any]) -> Path:
         configured = cfg.get("executorScript") or os.environ.get("AF_DISPATCH")
@@ -275,6 +284,9 @@ class Runtime:
         except Exception:
             pass
         autoit_ok = bool(autoit and Path(autoit).exists())
+        bundled_autoit = bundled_autoit_path()
+        if autoit_ok and bundled_autoit and Path(autoit).resolve() == bundled_autoit.resolve():
+            source = "bundled"
         checks.append({
             "name": "autoItPath", "ok": autoit_ok,
             "message": (f"AutoIt3.exe found ({source}): {autoit}" if autoit_ok else

@@ -6,8 +6,8 @@
 
 - Windows 10/11
 - Python 3.10–3.12（仅支持 Windows x64；上限来自 `rapidocr-onnxruntime` 的 `<3.13` 限制）
-- AutoIt v3（默认探测 `%LOCALAPPDATA%\Programs\AutoIt3\AutoIt3.exe` 和
-  `C:\Program Files (x86)\AutoIt3\AutoIt3.exe`；也可以用 `AF_AUTOIT` 或配置项 `config.autoItPath` 指定）
+AutoIt v3 已内置在发布 wheel 中并优先使用，无需另行安装；如需使用系统中的 AutoIt，可以用
+`AF_AUTOIT` 或配置项 `config.autoItPath` 指定（优先级：显式配置/环境变量 > 内置 > 系统探测路径）。
 
 ## 2. 安装
 
@@ -17,13 +17,41 @@
 python -m pip install -e .
 ```
 
-依赖为 Pillow、numpy、onnxruntime、rapidocr-onnxruntime；AutoIt 脚本随 Python 包一起安装，
+依赖为 Pillow、numpy、onnxruntime、rapidocr-onnxruntime；AutoIt 脚本、内置 AutoIt3.exe、YOLO11n 模型与
+Agent skill 随发布 wheel 一起安装，
 RapidOCR 的 PP-OCRv4 ONNX 模型已包含在 `rapidocr-onnxruntime` 包内，无需额外下载 Windows OCR 语言包，
 无需单独构建。
 wheel 已随包携带 Microsoft Visual C++ 2015-2022 x64 运行库（vcruntime140/msvcp140 系列 DLL），
 导入库时自动以 app-local 方式加载，因此目标机器不需要预装 VC++ Redistributable。
 数据目录默认是 `%APPDATA%\autoit-flow\`，可用环境变量 `AF_HOME` 覆盖。目录中包含 `config.json`、
 `traces/`、`templates/`、`models/`、`screenshots/`、`logs/`。
+
+### 离线 wheel（无网络环境）
+
+`dist\autoit_flow-<version>+offline-cp310-cp310-win_amd64.whl` 是自包含的离线安装包，包含：
+
+- 全部第三方依赖（Pillow、numpy、onnxruntime、rapidocr-onnxruntime 及其传递依赖）
+- RapidOCR 的 PP-OCRv4 ONNX 模型（随依赖包提供）
+- YOLO11n 模型权重（`yolo11n.onnx`）
+- 内置 AutoIt v3（`AutoIt3.exe` 与 `Include\` 标准 UDF）
+- Agent skill（`docs/skills/autoit-flow/` 的内容，作为包资源）
+- Microsoft Visual C++ 运行库 DLL
+
+在目标机器上使用 Python 3.10 x64 安装，全程不需要网络：
+
+```powershell
+python -m pip install --no-index --no-deps dist\autoit_flow-<version>+offline-cp310-cp310-win_amd64.whl
+```
+
+安装完成后可直接使用，不再需要首次运行下载模型，也不需要目标机器预装 AutoIt。
+需要重新构建时运行：
+
+```powershell
+python scripts\build_offline_wheel.py
+```
+
+脚本会同时生成普通依赖 wheel（`py3-none-win_amd64`）和离线 wheel（`cp310-cp310-win_amd64`）；
+模型默认读取 `artifacts\tmp\yolo11n.onnx`，AutoIt 默认自动探测本机安装路径。
 
 ### 便携发布包（可选）
 

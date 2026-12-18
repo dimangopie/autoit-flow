@@ -12,6 +12,7 @@ from typing import Any
 
 from PIL import Image
 
+from .assets import bundled_model_path
 from .errors import AfError
 from .image import load_image
 
@@ -323,6 +324,9 @@ class DetectionEngine:
         out = []
         for name, spec in DETECT_MODELS.items():
             path = paths["modelsDir"] / f"{name}.onnx"
+            bundled = bundled_model_path(name)
+            bundled_ok = bool(bundled and _safe_sha256(bundled) == spec["sha256"])
+            cached_ok = path.exists() and _safe_sha256(path) == spec["sha256"]
             out.append({
                 "name": name,
                 "url": spec["url"],
@@ -331,7 +335,10 @@ class DetectionEngine:
                 "inputSize": spec["inputSize"],
                 "labels": list(spec["labels"]),
                 "path": str(path),
-                "cached": path.exists() and _safe_sha256(path) == spec["sha256"],
+                "cached": cached_ok,
+                "bundled": bundled_ok,
+                "bundledPath": str(bundled) if bundled else None,
+                "source": "bundled" if bundled_ok else ("cache" if cached_ok else "download"),
             })
         return {"default": DEFAULT_DETECT_MODEL, "models": out, "modelsDir": str(paths["modelsDir"])}
 
@@ -349,7 +356,13 @@ class DetectionEngine:
             target = self._runtime.paths["modelsDir"] / f"{model}.onnx"
             downloaded = False
             with self._lock:
-                if not target.exists() or _sha256_file(target).lower() != spec["sha256"].lower():
+                target_ok = target.exists() and _sha256_file(target).lower() == spec["sha256"].lower()
+                if target_ok:
+                    return spec, target, False
+                bundled = bundled_model_path(model)
+                if bundled is not None and _sha256_file(bundled).lower() == spec["sha256"].lower():
+                    return spec, bundled.resolve(), False
+                if not target_ok:
                     download_model(spec["url"], target, expected_sha256=spec["sha256"],
                                    expected_size=spec["size"])
                     downloaded = True
@@ -416,6 +429,7 @@ class DetectionEngine:
                 "inputSize": spec["inputSize"],
                 "format": spec["format"],
                 "downloaded": downloaded,
+                "bundled": str(path) == str(bundled_model_path(spec["name"]) or ""),
             },
             "found": bool(detections),
             "count": len(detections),

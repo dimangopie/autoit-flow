@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .assets import bundled_autoit_path
 from .errors import AfError
 
 
@@ -47,6 +48,11 @@ def detect_autoit_path() -> str | None:
     env_path = os.environ.get("AF_AUTOIT") or os.environ.get("AUTOIT_FLOW_AUTOIT")
     if env_path:
         return env_path
+    # Prefer the interpreter bundled inside the package: wheels are built as
+    # self-contained Windows archives and should work without a system AutoIt.
+    bundled = bundled_autoit_path()
+    if bundled is not None:
+        return str(bundled)
     local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     candidates = [
         Path(local) / "Programs" / "AutoIt3" / "AutoIt3.exe",

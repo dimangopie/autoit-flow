@@ -117,6 +117,31 @@ Sleep 开销，脚本中对这部分留有独立容差。
 `healthy: True version: 0.5.0`、`OCR backend: rapidocr lines: 6`、`YOLO detections: 2`，
 并确认 `rt.watch.iter`、`rt.watch.system` 可用（包含 0.4.4 已有的 `input.stroke` 能力）。
 
+## 8. 离线 wheel 打包验证（2026-12-18）
+
+目标：生成一个 wheel，内置全部第三方依赖、RapidOCR/YOLO 模型权重、AutoIt 与 Agent skill，
+在无网络环境下安装后可直接使用。
+
+- 构建脚本：`scripts/build_offline_wheel.py`。使用系统 Python 构建时若缺 `wheel` 会自动选择
+  `.venv` 或可用的构建解释器；通过 `setuptools`/`wheel` 构建基础 wheel，再用 `zipfile` 注入
+  `autoit_flow/_vendor/site-packages/` 下的依赖，并同步重写 `RECORD` 哈希，避免 Windows 长路径问题。
+- 产物：
+  - `dist/autoit_flow-0.6.0-py3-none-win_amd64.whl`（约 10.6 MB，含模型、skill、内置 AutoIt 与 VC 运行库，依赖由 pip 解析）
+  - `dist/autoit_flow-0.6.0+offline-cp310-cp310-win_amd64.whl`（约 112.4 MB，全部依赖内嵌，METADATA 无 Requires-Dist）
+- 离线安装验证：新建干净 venv 后执行
+  `pip install --no-index --no-deps dist\autoit_flow-0.6.0+offline-cp310-cp310-win_amd64.whl`，成功。
+  安装后 `pip list` 仅含 autoit-flow==0.6.0+offline、pip、setuptools，目标环境无网络、无项目源码路径也无需额外依赖。
+- 离线 venv 自检：
+  - `autoit_flow.__version__ == "0.6.0"`，`bundled_skill_dir()/SKILL.md` 存在，`bundled_model_path("yolo11n")` 存在（10,930,182 字节），`bundled_autoit_path()` 存在（AutoIt3.exe，980,064 字节）
+  - `detect.find("artifacts/tmp/bus.jpg", classes="person")`：`found=true`、4 个检测、`model.bundled=true`
+  - `ocr.read("artifacts/tests/spire2-01.png")`：backend `rapidocr`、16 行、中文与英文文本正常（约 9s）
+  - `process.list()` 成功返回 318 个进程（执行器由内置 AutoIt3.exe 驱动）
+- 修复：`config.detect_autoit_path()` 原先按“系统 AutoIt > 内置 AutoIt”顺序探测，导致 doctor 的
+  `autoItPath` 仍标注 detected 系统路径；现改为“`AF_AUTOIT`/配置 override > 内置 > 系统探测路径”，
+  `Runtime.doctor()` 会在使用内置 AutoIt 时报告 `source: "bundled"`。
+- 自动化测试：新增 `tests/python/test_assets.py`（4 项）覆盖资源路径定位、内置 AutoIt 优先、
+  环境变量覆盖与 `Runtime.skill_dir()`；全量测试通过 45 项。
+
 ## 结论与观察
 
 - 截图 → OCR/颜色定位 → 返回屏幕坐标 → 参数传给点击函数 → 再验证的操作链路在网页与 Slay the Spire 2 上闭环成功；
