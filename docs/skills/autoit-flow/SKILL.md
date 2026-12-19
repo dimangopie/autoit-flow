@@ -177,21 +177,45 @@ in a module**.
 
 ### Module layout
 
+AutoIt Flow is usually **not the main project**: it is a subproject that lives in its own fixed-name
+folder under the main project. Use the fixed folder name `autoit-flow/` (the hyphen keeps it from
+shadowing the installed `autoit_flow` Python package). Keep templates, task scripts, documentation,
+automation code and tests in separate folders inside that subproject:
+
 ```
-your_project/
-  automation/
-    __init__.py
-    common.py        # find_text, click_text, find_color, click_color, verify_*
-    <app>.py         # app-specific helpers built from common.py
-  scripts/
-    do_task.py       # composes helpers: with Runtime() as af: open_app(af) ...
-  tests/
-    test_common.py   # unit tests with synthetic images / fake Runtime
+main_project/
+  autoit-flow/                  # fixed subproject folder; not the main project
+    automation/                 # reusable Python helpers (importable package)
+      __init__.py
+      common.py                 # find_text, click_text, find_color, click_color, verify_*
+      <app>.py                  # app-specific helpers built from common.py
+    scripts/                    # task entry scripts: compose helpers with Runtime()
+    templates/                  # many template assets (group by app/state as needed)
+    docs/
+      apps/                     # software manuals: UI map, states, locator rules, resolution/DPI
+      scripts/                  # usage instructions for each script: purpose, inputs, steps, limits
+    tests/
+      test_common.py            # unit tests with synthetic images / fake Runtime
 ```
 
-Put reusable helpers under `automation/` and import them from task scripts. Add new helpers to the
-existing module/section instead of rewriting the same sequence; a task script should read like a
-short sequence of function calls with explicit arguments.
+Put reusable helpers under `autoit-flow/automation/` and import them from task scripts (add
+`Path(__file__).resolve().parents[1]` to `sys.path` or run with that subproject folder on
+`PYTHONPATH`). Add new helpers to the existing module/section instead of rewriting the same
+sequence; a task script should read like a short sequence of function calls with explicit
+arguments.
+
+- **Templates stay in `autoit-flow/templates/`**, not scattered next to scripts or the main
+  project. Point the runtime at the subproject so project-specific templates live there:
+  `Runtime(data_dir=Path(__file__).resolve().parents[1])` makes `af.template.*` use
+  `autoit-flow/templates/` (default `Runtime()` uses `%APPDATA%\autoit-flow\templates`). Name
+  templates by app/role/state and keep a short note in the software manual describing each one.
+- **Scripts stay in `autoit-flow/scripts/`**, with one entry point per task. They call helpers from
+  `automation/` rather than embedding long sequences or image paths inline.
+- **Documentation stays in `autoit-flow/docs/`**: `docs/apps/` records the discovered software
+  manual (window/state map, recurring element classes, invariants/variables, tested resolution and
+  DPI, known pitfalls); `docs/scripts/` records how to run each script and what it expects. Update
+  the relevant manual when a script discovers a new rule or template; keep templates, scripts and
+  their docs consistent.
 
 ### Function rules
 

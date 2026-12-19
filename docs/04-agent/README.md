@@ -20,7 +20,7 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 
 1. **观察优先，坐标兜底**：窗口/控件、OCR 文本、颜色匹配、模板匹配、YOLO 目标检测与 Agent 视觉优先；
    不要硬编码屏幕坐标。
-2. **用 Python 函数复用**：重复步骤写成 `automation/` 下的有类型、单职责函数；没有流程引擎，
+2. **用 Python 函数复用**：重复步骤写成 `autoit-flow/automation/` 下的有类型、单职责函数；没有流程引擎，
    不要使用 `af.flows`、YAML flow pack、`flow.run` 或 `flow.call`。
 3. **语义参数**：函数输入用 `text`、`color`、`selector`、`rect`、`tolerance`、`occurrence`、
    `timeout_ms` 等语义参数，不传硬编码坐标。
@@ -41,7 +41,9 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 3. **Act**：`af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)` / `af.input.stroke(...)`。
 4. **Verify**：再次截图或 OCR，确认状态变化。
 5. **Reuse**：任务重复时，把成功步骤写成规范函数（定位函数、动作函数、验证函数），放到
-   `automation/` 模块并组合调用；用单元测试或真机脚本验证后复用。
+   `autoit-flow/automation/` 模块并组合调用；模板、脚本及文档分别放在
+   `autoit-flow/templates/`、`autoit-flow/scripts/`、`autoit-flow/docs/`；
+   用单元测试或真机脚本验证后复用。
 
 ## 4. 最小示例
 

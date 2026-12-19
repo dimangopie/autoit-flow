@@ -201,7 +201,7 @@ with Runtime() as af:
 
 把这两段封装为可复用函数即可：定位函数返回命中结果（含 `screenX/screenY`），调用方将其作为参数传给点击函数，例如
 `examples/reusable_functions.py` 提供的 `find_color` / `click_color`、`find_text` / `click_text`、`find_detection`；
-`automation/` 下的函数应使用语义参数，通过参数与返回值组合调用。
+`autoit-flow/automation/` 下的函数应使用语义参数，通过参数与返回值组合调用。
 
 ### 3.7 拖拽、连续轨迹与多屏坐标
 

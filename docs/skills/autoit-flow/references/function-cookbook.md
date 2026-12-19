@@ -131,8 +131,10 @@ Guidelines for composed code:
 1. Explore interactively with a small Python script and print JSON after each step.
 2. Inspect `af.screen.shot()["path"]`, `af.traces.show(af.last_trace_id)`, `af.ocr.read(...)`,
    `af.image.sample(...)`, `af.detect.find(...)`; identify targets with OCR/color/selector/detection.
-3. Extract repeated patterns into typed functions under `automation/`; parameterize text, color,
-   selector, rect, tolerance and occurrence instead of copying coordinates.
+3. Extract repeated patterns into typed functions under `autoit-flow/automation/`; keep templates
+   in `autoit-flow/templates/`, scripts in `autoit-flow/scripts/`, and software/script docs in
+   `autoit-flow/docs/`; parameterize text, color, selector, rect, tolerance and occurrence instead
+   of copying coordinates.
 4. Unit-test pure transforms and locator behavior with synthetic PNGs or a fake Runtime.
 5. Run the composed script on the real app; verify postconditions by observing again.
 6. Record prerequisites, tested screen resolution/DPI and side effects in docstrings or a README.

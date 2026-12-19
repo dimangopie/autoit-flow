@@ -13,16 +13,33 @@ AutoIt Flow **不提供流程引擎**：没有 YAML/JSON flow pack，也没有 `
 
 ## 2. 推荐结构
 
+AutoIt Flow 通常不是主项目，而是主项目下的一个子项目，放在固定名称的独立文件夹
+`autoit-flow/` 中（使用连字符，避免和已安装的 `autoit_flow` 包重名）。模板、脚本、
+相关文档（软件说明书、脚本使用说明）、自动化函数和测试都放在这个子项目里，并各自
+使用独立文件夹：
+
 ```
-automation/
-  __init__.py
-  common.py        # find_text / click_text / find_color / click_color / find_detection / verify_*
-  yourapp.py       # 基于 common 的应用函数
-scripts/
-  do_task.py       # 组合函数完成一次任务
-tests/
-  test_common.py   # 合成图片或 fake Runtime 单测
+main_project/
+  autoit-flow/                 # 固定子项目文件夹，不是主项目本身
+    automation/
+      __init__.py
+      common.py                # find_text / click_text / find_color / click_color / verify_*
+      yourapp.py               # 基于 common 的应用函数
+    scripts/
+      do_task.py               # 组合函数完成一次任务
+    templates/                 # 大量模板文件（可按应用/状态分组）
+    docs/
+      apps/                    # 软件说明书：界面/状态图、元素规律、分辨率/DPI、注意事项
+      scripts/                 # 脚本使用说明：用途、输入、步骤、限制
+    tests/
+      test_common.py           # 合成图片或 fake Runtime 单测
 ```
+
+模板、脚本和文档各自独立成文件夹，且都归属在 `autoit-flow/` 子项目内，不散落在
+主项目根目录。模板建议通过 `Runtime(data_dir=Path(__file__).resolve().parents[1])`
+指向子项目，让 `af.template.*` 使用 `autoit-flow/templates/`（默认 `Runtime()` 使用
+`%APPDATA%\autoit-flow\templates`）。任务脚本从 `scripts/` 运行或把子项目目录加入
+`PYTHONPATH` 后导入 `automation/`。
 
 `examples/reusable_functions.py` 是一份可直接复制的最小实现；`examples/action_template.py`
 是更短的动作函数模板（用 `watch.wait` 等待状态，而不是固定 `sleep`）。
