@@ -81,6 +81,38 @@ Only fall back to literal coordinates when no observation can identify the targe
 verify with a fresh screenshot, keep the coordinate in the smallest possible helper, derive it
 relative to a window/anchor when possible, and document the tested resolution and DPI.
 
+## First contact: discover patterns instead of memorizing one screenshot
+
+When you open an unfamiliar app, screen, dialog or game state for the first time, do not jump from
+one screenshot to a coordinate. Run a short discovery pass:
+
+1. **Sample before acting.** Capture the baseline, then trigger safe state changes (hover, focus,
+   select, open a different item) and collect **at least 2–3 screenshots/instances** of every
+   recurring element type. Save the screenshots and crop boxes you used; include the current
+   resolution, DPI and theme.
+2. **Write down invariants and variables.** Before choosing a locator, state what stays constant
+   (shape, border, icon, relative position, color when selected) and what changes (label text,
+   hover color, selected item, animation, list content). A locator must be based on the invariant
+   part.
+3. **Pick the general primitive first.** Prefer UIA/OCR for text or named controls, color for state
+   or solid regions, and templates for stable icons/sprites. If you use a template, crop the
+   smallest distinctive stable region, not the whole row or screenshot.
+4. **Generalize same-type elements.** When several templates would belong to the same element class
+   (same button style, list row, card, icon frame, selected/unselected variant), do not save one
+   brittle template per screenshot. Use OpenCV on the collected samples to find the shared feature
+   — stable pixels/edges/mask, container shape, or keypoint geometry — and build one generic
+   template or a custom matcher (`af.template.register_matcher`). Keep per-state variants only when
+   the invariant part truly cannot distinguish states. The concrete cv2 recipe is in
+   `references/opencv-callbacks.md`.
+5. **Validate before believing it.** Test the locator on every collected positive sample and at
+   least one look-alike negative screenshot. It must find the positives and reject the negative;
+   otherwise refine the rule or fall back to a minimal set of state templates. Then act once and
+   verify with a **fresh** screenshot.
+6. **Break path dependence.** Before the first action ask: “Am I copying a coordinate or label from
+   the last run, or using a rule that will still work when the window moves, the layout changes or
+   another item is selected?” Record the discovered UI rule in the helper docstring, and re-observe
+   instead of replaying old pixel positions.
+
 ## Custom vision callbacks
 
 For an algorithm the built-ins do not cover, register your own callback with

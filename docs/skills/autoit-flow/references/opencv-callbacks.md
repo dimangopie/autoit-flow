@@ -145,3 +145,35 @@ callback failure is reported as `CALLBACK_ERROR`.
 - Keep callbacks deterministic and testable as ordinary Python functions by
   passing paths/params in and returning plain dicts; unit-test algorithms on
   synthetic images and failure cases, then verify on a real screenshot.
+
+## Generalizing same-type templates on first contact
+
+When you meet a new UI or game and find several elements of the same class
+(button style, card, list row, icon frame, selected/unselected state), collect
+2–3 aligned crops per state first and analyze them with cv2 **before** deciding
+what to save as a template:
+
+1. **Find stable vs variable pixels.** Resize/crop samples to the same geometry
+   and compute per-pixel variance or pairwise `cv2.absdiff`. Pixels that stay
+   constant are candidates for the invariant template; pixels that change are
+   labels, icons, hover/selection colors or animation.
+2. **Reduce to structure.** For theme/color variants, use `cv2.Canny`/
+   Sobel gradients or a grayscale edge template; for selection-state colors,
+   keep the color/swatch as a separate `image.find` check rather than baking
+   it into the template. A masked `cv2.matchTemplate` (mask = stable pixels)
+   or a median composite template often matches every variant better than any
+   single screenshot crop.
+3. **Use shape/feature rules when icons change.** If the inner icon/text is
+   the variable part, match the container frame/corners/size with contours and
+   Hu moments, or use ORB/SIFT keypoints + `BFMatcher`/RANSAC homography with
+   geometry checks for textured icons. Only match the whole icon when all
+   class members share it.
+4. **Encode it as one matcher.** Put the chosen cv2 logic in a registered
+   `template_matcher` callback; return ranked `matches` in full-image pixels
+   plus `score`, and let AutoIt Flow handle `origin`, `occurrence` and
+   validation.
+5. **Validate the generalization.** Run it on all collected positives and on
+   at least one similar-looking negative; require all positives to pass and
+   the negative to fail. Add scale/DPI checks if the target can resize. If no
+   shared feature exists, keep the smallest set of explicit state variants
+   instead of a per-screenshot template collection.
