@@ -74,6 +74,10 @@ python scripts\build_offline_wheel.py
 - `af.watch` 提供三种监听方式：Python 侧轮询（OCR/颜色/模板/检测/UIA/窗口/进程/文件）、
   原生 WinEvent 系统事件（窗口创建/销毁/前台切换/最小化等）和游戏画面差异监听（周期截图 + 像素变化比例）。
   支持变化流 `iter`、条件等待 `wait` 和后台回调 `start`，详见 [02 API 与观察](docs/02-commands/README.md#38-监听-watch)。
+- 支持按 `Runtime` 注册自定义视觉回调：`af.template.register_matcher(...)` 扩展模板匹配算法，
+  `af.watch.register_observer(...)` 配合 `watch.wait/iter/start("custom", ...)` 扩展画面监听；
+  AutoIt Flow 负责截图、调度、返回校验和屏幕坐标映射，算法可在回调中使用 OpenCV 等可选依赖，
+  详见 [回调参考](docs/skills/autoit-flow/references/opencv-callbacks.md)。
 - `examples/decision_loop.py` 提供最小“观察→决策→执行→验证”循环和 Slay the Spire 2 菜单示例；
   `examples/random_game_benchmark.py` 可运行可复现的随机多局基准，记录完成率、状态识别准确率、
   动作成功率、延迟与失败明细。

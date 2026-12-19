@@ -157,6 +157,10 @@ Sleep 开销，脚本中对这部分留有独立容差。
 - 说明：`opencv-python` 不是 `autoit_flow` 的运行时依赖，只在用户自己的回调项目环境中安装。
   回调用例可先按“观察 → 调用注册的 matcher/observer → 取整图坐标或返回 dict → 再观察验证”闭环开发；
   未做真实游戏画面中的 OpenCV 匹配精度/耗时测试，接入时应按游戏分辨率与 DPI 做参数化。
+- 发布包更新（0.7.0）：重新构建 `dist/` 与 `release/` 制品。标准/离线 wheel 均包含
+  `autoit_flow/callbacks.py` 与更新后的 `opencv-callbacks.md`；便携包
+  `release/autoit-flow-portable-0.7.0-win64.zip`（157.2 MB）启动自检通过：版本 `0.7.0`、
+  可注册 `template_matcher` 回调、内置 skill 含回调参考文档。
 
 ## 结论与观察
 
