@@ -118,6 +118,10 @@ with Runtime() as af:
   `template.list()` 列出模板及尺寸。
 - 模板适合图标、固定样式的按钮、游戏元素等 OCR 不稳定的目标；把 `rect` 缩小到目标可能出现的区域可
   显著提速并减少误匹配。匹配结果仍应通过新截图或另一观察原语验证。
+- 需要自定义算法（如 OpenCV SIFT/掩膜匹配）时，用 `af.template.register_matcher(name, fn)` 注册回调，
+  再调用 `af.template.match(..., matcher=name, matcher_params={...})`；回调接收 `imagePath`、
+  `templatePath`、`searchRect` 等上下文，返回整张图像素坐标的 `matches`，坐标映射与参数校验由 `af` 负责。
+  异常/非法返回统一为 `CALLBACK_ERROR`；API 见 [SKILL 回调参考](../skills/autoit-flow/references/opencv-callbacks.md)。
 
 ### 3.4 UIA 控件查询
 
@@ -313,6 +317,11 @@ with Runtime() as af:
   Windows 实现，停止时记得 `stop()` 或使用 `with`。
 - 回调运行在监听线程，不要在回调里做长时间阻塞操作；需要串联后续动作时，可在回调中设置 `Event`
   或把事件放入队列，由主线程执行输入动作。
+- 自定义画面观察：`af.watch.register_observer(name, fn)`，再用
+  `af.watch.wait/iter/start("custom", observer=name, params={...}, window=...)`；每轮先按 `image=`/
+  `window=`/`rect=`/`monitor=` 截图，回调从上下文读取 `imagePath`/`params` 并返回 JSON 兼容 dict。
+  `mode="change"` 按返回值的指纹变化触发，`mode="match"` 按 `where(value)` 触发；默认谓词依次看
+  `changed`、`found`、真值。
 
 ## 4. 观察优先，坐标兜底
 

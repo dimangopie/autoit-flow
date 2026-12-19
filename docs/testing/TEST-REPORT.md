@@ -142,6 +142,22 @@ Sleep 开销，脚本中对这部分留有独立容差。
 - 自动化测试：新增 `tests/python/test_assets.py`（4 项）覆盖资源路径定位、内置 AutoIt 优先、
   环境变量覆盖与 `Runtime.skill_dir()`；全量测试通过 45 项。
 
+## 9. 自定义回调与 OpenCV 接口（2026-12-19）
+
+- 目标：让使用方通过 `af` 的回调注册接口扩展模板匹配和画面监听算法，而不是把 OpenCV 算法放进库核心。
+- 新增 API：`af.template.register_matcher(name, fn)` / `unregister_matcher` / `matchers`、
+  `af.template.match(..., matcher=name, matcher_params={...})`；
+  `af.watch.register_observer(name, fn)` / `unregister_observer` / `observers` 以及
+  `af.watch.wait/iter/start("custom", observer=name, params={...}, ...)`。
+- 自动化测试：新增 `tests/python/test_callbacks.py`（5 项），覆盖回调注册/替换/注销与错误校验、
+  自定义模板结果的整图像素坐标归一化与 `origin` 屏幕映射、合法/非法返回与异常处理、
+  `custom` 监听的截图上下文与参数透传、以及 OpenCV `matchTemplate` 真实回调（环境无 cv2 时自动跳过）。
+- 全量结果：`PYTHONPATH=src python -m unittest discover -s tests\python -p 'test_*.py' -v`
+  共 **50 项通过**（约 32 秒）。
+- 说明：`opencv-python` 不是 `autoit_flow` 的运行时依赖，只在用户自己的回调项目环境中安装。
+  回调用例可先按“观察 → 调用注册的 matcher/observer → 取整图坐标或返回 dict → 再观察验证”闭环开发；
+  未做真实游戏画面中的 OpenCV 匹配精度/耗时测试，接入时应按游戏分辨率与 DPI 做参数化。
+
 ## 结论与观察
 
 - 截图 → OCR/颜色定位 → 返回屏幕坐标 → 参数传给点击函数 → 再验证的操作链路在网页与 Slay the Spire 2 上闭环成功；

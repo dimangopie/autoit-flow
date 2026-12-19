@@ -21,6 +21,7 @@ from .config import (
     update_config,
 )
 from .assets import bundled_autoit_path, bundled_skill_dir
+from .callbacks import CallbackAPI
 from .detect import DetectionEngine
 from .errors import AfError
 from .executor import ExecutorClient, default_dispatch_script
@@ -98,6 +99,7 @@ class Runtime:
         self.image = ImageAPI(self)
         self.ocr = OcrAPI(self)
         self.detect = DetectAPI(self)
+        self.callbacks = CallbackAPI(self)
         self.template = TemplateAPI(self)
         self.uia = UiaAPI(self)
         self.watch = WatchAPI(self)
@@ -790,6 +792,16 @@ class TemplateAPI:
     def list(self) -> dict[str, Any]:
         return self._rt.call("template.list", {})
 
+    def register_matcher(self, name: str, matcher, *, replace: bool = False) -> dict[str, Any]:
+        """Register a custom template matcher callback on this Runtime."""
+        return self._rt.callbacks.register("template_matcher", name, matcher, replace=replace)
+
+    def unregister_matcher(self, name: str) -> dict[str, Any]:
+        return self._rt.callbacks.unregister("template_matcher", name)
+
+    def matchers(self) -> dict[str, Any]:
+        return self._rt.callbacks.list("template_matcher")
+
     def capture(self, image: str | None = None, *, rect: Any = None, name: str | None = None,
                 output: str | Path | None = None, **kwargs: Any) -> dict[str, Any]:
         args = _selector_args(kwargs)
@@ -807,6 +819,7 @@ class TemplateAPI:
               threshold: float | None = None, scales: Any = None, rect: Any = None,
               origin: Any = None, occurrence: int | None = None,
               max_results: int | None = None, nms_iou: float | None = None,
+              matcher: str | None = None, matcher_params: dict[str, Any] | None = None,
               **kwargs: Any) -> dict[str, Any]:
         args = _selector_args(kwargs)
         if template is not None:
@@ -827,6 +840,10 @@ class TemplateAPI:
             args["maxResults"] = max_results
         if nms_iou is not None:
             args["nmsIou"] = nms_iou
+        if matcher is not None:
+            args["matcher"] = matcher
+        if matcher_params is not None:
+            args["matcherParams"] = matcher_params
         return self._rt.call("template.match", args)
 
     def import_template(self, image: str, *, name: str | None = None,

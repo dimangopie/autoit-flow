@@ -17,7 +17,7 @@ from PIL import Image
 
 from .errors import AfError
 
-WATCH_KINDS = ("window", "process", "file", "ocr", "color", "template", "detect", "frame", "uia")
+WATCH_KINDS = ("window", "process", "file", "ocr", "color", "template", "detect", "frame", "uia", "custom")
 _SELECTOR_KEYS = ("window", "selector", "hwnd", "process", "title", "titleRegex", "class", "index", "match")
 _VOLATILE_KEYS = {"path", "image", "imagePath", "templatePath", "origin", "capturedAt",
                   "preprocess", "elapsedMs", "screenshot"}
@@ -69,6 +69,12 @@ def _default_where(kind: str, value: Any) -> bool:
     if kind == "frame":
         threshold = float(value.get("changeThreshold", 0.01))
         return float(value.get("changeRatio") or 0.0) >= threshold and not value.get("firstFrame")
+    if kind == "custom":
+        if "changed" in value:
+            return bool(value.get("changed"))
+        if "found" in value:
+            return bool(value.get("found"))
+        return bool(value)
     return bool(value)
 
 
@@ -188,10 +194,11 @@ class WatchAPI:
         """Yield watch events as an iterator.
 
         ``kind`` is one of window, process, file, ocr, color, template,
-        detect, frame, or uia.  Source arguments are passed through to the
+        detect, frame, uia, or custom.  Source arguments are passed through to the
         corresponding Runtime API (for example ``image=``, ``window=``,
         ``title=``, ``rect=``, ``color=``, ``template=``, ``classes=``,
-        ``text=``, or ``path=``).
+        ``text=``, ``path=``, or for custom: ``observer="registered-name"`` and
+        ``params={...}``).
 
         With ``mode="change"`` (default), an event is yielded when the
         fingerprint of ``value`` differs from the previous poll.  With
@@ -267,6 +274,17 @@ class WatchAPI:
                            include_children=include_children, callback=callback,
                            timeout_ms=timeout_ms, max_events=max_events)
 
+    def register_observer(self, name: str, observer: Callable[[dict[str, Any]], dict[str, Any]], *,
+                          replace: bool = False) -> dict[str, Any]:
+        """Register a custom watch observer callable on this Runtime."""
+        return self._rt.callbacks.register("watch_observer", name, observer, replace=replace)
+
+    def unregister_observer(self, name: str) -> dict[str, Any]:
+        return self._rt.callbacks.unregister("watch_observer", name)
+
+    def observers(self) -> dict[str, Any]:
+        return self._rt.callbacks.list("watch_observer")
+
     # -- snapshot implementations -----------------------------------------
 
     def _capture(self, options: dict[str, Any]) -> tuple[str, dict[str, float] | None, dict[str, Any]]:
@@ -333,6 +351,38 @@ class WatchAPI:
                 if key in args and args[key] is None:
                     args.pop(key)
             return self._rt.uia.query(**args)
+        if kind == "custom":
+            args = dict(options)
+            observer_name = args.pop("observer", None)
+            if not isinstance(observer_name, str) or not observer_name:
+                raise AfError("USAGE_ERROR", 'watch kind="custom" requires observer="registered-name"')
+            params = args.pop("params", None)
+            if params is None:
+                params = {}
+            if not isinstance(params, dict):
+                raise AfError("USAGE_ERROR", "watch custom params must be an object")
+            callback = self._rt.callbacks._resolve("watch_observer", observer_name)
+            path, origin, remaining = self._capture(args)
+            context = {
+                "observer": observer_name,
+                "imagePath": path,
+                "screenOrigin": origin,
+                "params": dict(params),
+                "options": remaining,
+                "runtime": self._rt,
+            }
+            try:
+                value = callback(context)
+            except Exception as exc:
+                raise AfError("CALLBACK_ERROR",
+                              f'watch observer callback "{observer_name}" failed: {exc}',
+                              hint="Check the observer callback; exceptions are reported as CALLBACK_ERROR.",
+                              details={"observer": observer_name, "errorType": type(exc).__name__}) from exc
+            if not isinstance(value, dict):
+                raise AfError("CALLBACK_ERROR",
+                              f'watch observer callback "{observer_name}" must return a dict',
+                              details={"observer": observer_name, "type": type(value).__name__})
+            return value
         if kind == "frame":
             raise AfError("INTERNAL_ERROR", "frame watches use _frame_snapshot")
         path, origin, args = self._capture(options)

@@ -8,8 +8,10 @@ maps coordinates back to the original image and optional screen origin.
 
 from __future__ import annotations
 
+import math
+import numbers
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from PIL import Image
@@ -231,6 +233,160 @@ def match_template(
     chosen = base["matches"][occurrence - 1]
     base["score"] = chosen["score"]
     base["scale"] = chosen["scale"]
+    base["imageX"] = chosen["centerX"]
+    base["imageY"] = chosen["centerY"]
+    base["bbox"] = chosen["bbox"]
+    if origin_pt:
+        base["screenX"] = chosen["screenX"]
+        base["screenY"] = chosen["screenY"]
+        base["screenBbox"] = chosen["screenBbox"]
+        base["x"], base["y"] = chosen["screenX"], chosen["screenY"]
+    else:
+        base["x"], base["y"] = chosen["centerX"], chosen["centerY"]
+    return base
+
+
+def _callback_number(value: Any, field: str, matcher_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(float(value)):
+        raise AfError("CALLBACK_ERROR",
+                      f'template matcher callback "{matcher_name}" returned invalid {field}',
+                      hint="Return finite numeric x/y/width/height (and optional score) for each match.",
+                      details={"matcher": matcher_name, "field": field, "value": repr(value)})
+    return float(value)
+
+
+def match_template_with_callback(
+    callback: Callable[[dict[str, Any]], Any],
+    *,
+    matcher_name: str = "custom",
+    image_path: str | Path,
+    template_path: str | Path,
+    threshold: float = 0.8,
+    scales: Any = None,
+    rect: Any = None,
+    origin: Any = None,
+    max_results: int = 20,
+    nms_iou: float = 0.3,
+    occurrence: int = 1,
+    callback_params: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run a registered template matcher callback and normalize its result.
+
+    The callback receives ``imagePath``/``templatePath``, image/template sizes,
+    the clamped ``searchRect`` and a ``params`` dict, then returns matches in
+    full-image pixel coordinates. AutoIt Flow validates those matches and adds
+    ``bbox``, ``centerX/Y``, occurrence selection and origin/screen mapping.
+    """
+    if not (0.0 <= float(threshold) <= 1.0):
+        raise AfError("USAGE_ERROR", "threshold must be between 0 and 1")
+    if not (0.0 <= float(nms_iou) <= 1.0):
+        raise AfError("USAGE_ERROR", "nms_iou must be between 0 and 1")
+    if max_results < 1 or max_results > 500:
+        raise AfError("USAGE_ERROR", "max_results must be between 1 and 500")
+    if occurrence < 1:
+        raise AfError("USAGE_ERROR", "occurrence must be >= 1")
+    scale_list = _parse_scales(scales)
+    origin_pt = parse_origin(origin)
+    source = load_image(image_path)
+    tpl = load_image(template_path)
+    region = (clamp_rect(source, parse_rect(rect)) if rect is not None else
+              {"x": 0, "y": 0, "width": source.width, "height": source.height})
+    context: dict[str, Any] = {
+        "matcher": matcher_name,
+        "imagePath": source.path,
+        "templatePath": tpl.path,
+        "imageSize": {"width": source.width, "height": source.height},
+        "templateSize": {"width": tpl.width, "height": tpl.height},
+        "searchRect": region,
+        "origin": origin_pt,
+        "threshold": float(threshold),
+        "scales": list(scale_list),
+        "occurrence": occurrence,
+        "maxResults": int(max_results),
+        "nmsIou": float(nms_iou),
+        "params": dict(callback_params or {}),
+    }
+    try:
+        raw = callback(context)
+    except Exception as exc:
+        raise AfError("CALLBACK_ERROR",
+                      f'template matcher callback "{matcher_name}" failed: {exc}',
+                      hint="Check the callback code; exceptions are reported as CALLBACK_ERROR.",
+                      details={"matcher": matcher_name, "errorType": type(exc).__name__}) from exc
+    if not isinstance(raw, dict):
+        raise AfError("CALLBACK_ERROR",
+                      f'template matcher callback "{matcher_name}" must return a dict',
+                      details={"matcher": matcher_name, "type": type(raw).__name__})
+
+    raw_matches = raw.get("matches")
+    if raw_matches is None and all(key in raw for key in ("x", "y", "width", "height")):
+        raw_matches = [raw]
+    if raw_matches is None:
+        raw_matches = []
+    if not isinstance(raw_matches, (list, tuple)):
+        raise AfError("CALLBACK_ERROR",
+                      f'template matcher callback "{matcher_name}" matches must be a list',
+                      details={"matcher": matcher_name, "type": type(raw_matches).__name__})
+
+    normalized: list[dict[str, Any]] = []
+    for index, item in enumerate(raw_matches):
+        if not isinstance(item, dict):
+            raise AfError("CALLBACK_ERROR",
+                          f'template matcher callback "{matcher_name}" match #{index} must be a dict',
+                          details={"matcher": matcher_name, "index": index})
+        x = _callback_number(item.get("x"), f"matches[{index}].x", matcher_name)
+        y = _callback_number(item.get("y"), f"matches[{index}].y", matcher_name)
+        width = _callback_number(item.get("width"), f"matches[{index}].width", matcher_name)
+        height = _callback_number(item.get("height"), f"matches[{index}].height", matcher_name)
+        if width <= 0 or height <= 0:
+            raise AfError("CALLBACK_ERROR",
+                          f'template matcher callback "{matcher_name}" match #{index} has non-positive size',
+                          details={"matcher": matcher_name, "index": index})
+        score = _callback_number(item.get("score", 0.0), f"matches[{index}].score", matcher_name)
+        entry = dict(item)
+        entry.update({
+            "score": round(score, 5),
+            "x": x,
+            "y": y,
+            "width": width,
+            "height": height,
+            "centerX": x + width / 2.0,
+            "centerY": y + height / 2.0,
+            "bbox": {"x": x, "y": y, "width": width, "height": height},
+        })
+        if origin_pt:
+            entry["screenX"] = origin_pt["x"] + entry["centerX"]
+            entry["screenY"] = origin_pt["y"] + entry["centerY"]
+            entry["screenBbox"] = {
+                "x": origin_pt["x"] + x, "y": origin_pt["y"] + y,
+                "width": width, "height": height,
+            }
+            entry["x"], entry["y"] = entry["screenX"], entry["screenY"]
+        normalized.append(entry)
+
+    normalized = normalized[:max_results]
+    explicit_found = raw.get("found")
+    found = len(normalized) >= occurrence and (True if explicit_found is None else bool(explicit_found))
+    reported_scales = raw.get("scales")
+    base: dict[str, Any] = {
+        "image": {"path": source.path, "width": source.width, "height": source.height},
+        "template": {"path": tpl.path, "width": tpl.width, "height": tpl.height},
+        "threshold": float(threshold),
+        "scales": list(reported_scales) if isinstance(reported_scales, (list, tuple)) else scale_list,
+        "searchRect": region,
+        "occurrence": occurrence,
+        "matcher": matcher_name,
+        "found": bool(found),
+        "count": len(normalized),
+        "matches": normalized,
+    }
+    if not found:
+        for key in ("imageX", "imageY", "screenX", "screenY", "bbox", "screenBbox", "x", "y", "score", "scale"):
+            base[key] = None
+        return base
+    chosen = base["matches"][occurrence - 1]
+    base["score"] = chosen["score"]
+    base["scale"] = chosen.get("scale")
     base["imageX"] = chosen["centerX"]
     base["imageY"] = chosen["centerY"]
     base["bbox"] = chosen["bbox"]

@@ -170,3 +170,9 @@ def watch_dialog_closed(af, title, timeout_ms=10000):
 - Every side-effecting helper returns evidence or verifies its result.
 - Paths are absolute; screenshots/OCR results stay inspectable.
 - L2 actions (`process.start/kill`) require user-approved allowlist entries.
+
+## 9. Custom OpenCV callbacks
+
+For custom template matching or custom frame-based watches, register your own
+callback (`af.template.register_matcher` / `af.watch.register_observer`) and
+see [opencv-callbacks.md](opencv-callbacks.md) for the full callback contract.

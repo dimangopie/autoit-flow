@@ -81,6 +81,34 @@ Only fall back to literal coordinates when no observation can identify the targe
 verify with a fresh screenshot, keep the coordinate in the smallest possible helper, derive it
 relative to a window/anchor when possible, and document the tested resolution and DPI.
 
+## Custom vision callbacks
+
+For an algorithm the built-ins do not cover, register your own callback with
+`af.template.register_matcher(name, fn)` or `af.watch.register_observer(name, fn)`;
+AutoIt Flow handles capture, scheduling, validation and coordinate mapping. The
+callback returns image-pixel coordinates and may use OpenCV. Minimal example:
+
+```python
+import cv2
+
+def cv2_ncc(ctx):
+    img = cv2.imread(ctx["imagePath"], cv2.IMREAD_GRAYSCALE)
+    tpl = cv2.imread(ctx["templatePath"], cv2.IMREAD_GRAYSCALE)
+    res = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(res)
+    return {"found": score >= ctx["threshold"], "score": score,
+            "x": x, "y": y, "width": tpl.shape[1], "height": tpl.shape[0]}
+
+with Runtime() as af:
+    af.template.register_matcher("cv2_ncc", cv2_ncc)
+    hit = af.template.match("target", image=shot["path"], matcher="cv2_ncc",
+                            origin={"x": shot["x"], "y": shot["y"]})
+```
+
+For custom watch observers use `af.watch.wait/iter/start("custom", observer="name", ...)`.
+The callback contracts, watch context, error handling and cv2 pitfalls are in
+`references/opencv-callbacks.md`; do not expand OpenCV algorithms in this file.
+
 ## Waiting and listening
 
 Prefer observing real state over fixed time delays. This is a recommendation, not a ban:

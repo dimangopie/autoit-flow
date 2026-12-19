@@ -22,7 +22,7 @@ from .permissions import (
     wildcard_match,
 )
 from .selector import filter_windows, list_windows, resolve_window, selector_from_args
-from .template import match_template, save_template_crop
+from .template import match_template, match_template_with_callback, save_template_crop
 
 
 def _opt_string(value: Any, name: str) -> str | None:
@@ -1171,16 +1171,44 @@ def template_match(args: dict[str, Any], ctx) -> dict[str, Any]:
         search_rect = None
     origin = _vision_origin(args) or cap_origin
     template_path = _resolve_template_path(ctx.runtime, args.get("template") or args.get("name"))
+    threshold = float(_opt_number(args.get("threshold"), "threshold") if args.get("threshold") is not None else 0.8)
+    max_results = int(_opt_number(args.get("maxResults"), "maxResults") or 20)
+    nms_iou = float(_opt_number(args.get("nmsIou"), "nmsIou") if args.get("nmsIou") is not None else 0.3)
+    occurrence = int(_opt_number(args.get("occurrence"), "occurrence") or 1)
+    matcher_name = args.get("matcher")
+    if matcher_name not in (None, "", "builtin"):
+        if not isinstance(matcher_name, str):
+            raise AfError("USAGE_ERROR", "matcher must be a registered template matcher name")
+        callback = ctx.runtime.callbacks._resolve("template_matcher", matcher_name)
+        params = args.get("matcherParams")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise AfError("USAGE_ERROR", "matcherParams must be an object")
+        return match_template_with_callback(
+            callback,
+            matcher_name=matcher_name,
+            image_path=image,
+            template_path=template_path,
+            threshold=threshold,
+            scales=args.get("scales"),
+            rect=search_rect,
+            origin=origin,
+            max_results=max_results,
+            nms_iou=nms_iou,
+            occurrence=occurrence,
+            callback_params=params,
+        )
     return match_template(
         image,
         template_path,
-        threshold=float(_opt_number(args.get("threshold"), "threshold") if args.get("threshold") is not None else 0.8),
+        threshold=threshold,
         scales=args.get("scales"),
         rect=search_rect,
         origin=origin,
-        max_results=int(_opt_number(args.get("maxResults"), "maxResults") or 20),
-        nms_iou=float(_opt_number(args.get("nmsIou"), "nmsIou") if args.get("nmsIou") is not None else 0.3),
-        occurrence=int(_opt_number(args.get("occurrence"), "occurrence") or 1),
+        max_results=max_results,
+        nms_iou=nms_iou,
+        occurrence=occurrence,
     )
 
 
