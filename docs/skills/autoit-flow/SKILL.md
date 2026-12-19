@@ -113,6 +113,86 @@ one screenshot to a coordinate. Run a short discovery pass:
    another item is selected?” Record the discovered UI rule in the helper docstring, and re-observe
    instead of replaying old pixel positions.
 
+## Page UI structure analyzers (UI 结构分析器)
+
+After the discovery pass has explained a page's layout, **turn that knowledge into a page UI
+structure analyzer**: a Python function in `automation/` that takes a fresh capture and returns a
+plain Python `dict` describing the known elements, their presence/state and their current
+coordinates. **The agent should generate this function after finishing the layout discovery**,
+rather than leaving the page knowledge only in ad-hoc clicks:
+
+```python
+{"page": "home",
+ "size": {"width": 1280, "height": 800},
+ "elements": {
+     "start": {"found": True, "score": 0.97, "bbox": {"x": 520, "y": 640, "width": 180, "height": 56},
+               "screenX": 620, "screenY": 760},
+     "settings": {"found": False},
+ }}
+```
+
+Callers then branch on that dict (`state["elements"]["start"]["found"]`) instead of replaying
+coordinates or re-taking ad-hoc screenshots. Write one analyzer per page/state (or one function
+branching on detected page), validate it on positive and negative screenshots, and use it as the
+`observe` step of a decision loop. Record the page map and template names in `docs/apps/`.
+
+### Group templates to reduce matching cost
+
+Templates are plain files under the data directory's `templates/` folder. `template.list()` searches
+that folder recursively; the library has no separate group object, so **use directories as groups**
+and only search the group belonging to the current page (and, when useful, pass a `rect` so each
+match searches only the relevant region). Do not run every template on every frame.
+
+Save grouped templates with `output="templates/<app>/<page>/<name>.png"` (relative to
+`Runtime.data_dir`), then refer to them in `template.match()` as `"<app>/<page>/<name>"`. A simple
+template-matcher analyzer that discovers the templates of the requested group automatically:
+
+```python
+from pathlib import Path
+
+from autoit_flow import Runtime
+
+def analyze_ui(af: Runtime, group: str, *, window="YourApp.exe",
+               threshold: float = 0.82) -> dict:
+    """Observe one page group and return its structure as a plain Python dict."""
+    shot = af.screen.shot(window=window)
+    origin = {"x": shot["x"], "y": shot["y"]}
+    marker = f"/templates/{group}/"
+    elements = {}
+    for item in af.template.list()["templates"]:
+        if marker not in item["path"].replace("\\", "/"):
+            continue  # 只匹配当前页面组，忽略其他页面
+        name = Path(item["path"]).stem
+        hit = af.template.match(f"{group}/{name}", image=shot["path"],
+                                rect={"x": 0, "y": 0,
+                                      "width": shot["width"], "height": shot["height"]},
+                                origin=origin, threshold=threshold)
+        elements[name] = {"found": hit["found"]}
+        if hit["found"]:
+            elements[name].update({
+                "score": hit["score"], "bbox": hit["bbox"],
+                "screenX": hit["screenX"], "screenY": hit["screenY"],
+            })
+    return {"page": group, "size": {"width": shot["width"], "height": shot["height"]},
+            "elements": elements}
+
+# One-time discovery: crop each element into the page's template group.
+with Runtime() as af:
+    shot = af.screen.shot(window="YourApp.exe")
+    af.template.capture(image=shot["path"], rect={"x": 520, "y": 640, "width": 180, "height": 56},
+                        output="templates/yourapp/home/start.png")
+    af.template.capture(image=shot["path"], rect={"x": 520, "y": 720, "width": 180, "height": 56},
+                        output="templates/yourapp/home/settings.png")
+    print(analyze_ui(af, "yourapp/home"))
+```
+
+`rect` in `template.capture()`/`template.match()` with an `image=` is in image pixels; `origin`
+converts the returned match bbox to `screenX/screenY`. The `rect` passed to `match()` here restricts
+the search to the window screenshot; for a large group you can pass a smaller per-element region or
+split the group further. Re-capture/test the group when the page's resolution, theme or state
+changes. When the layout is still unknown, return to the discovery pass instead of adding more
+hardcoded coordinates.
+
 ## Custom vision callbacks
 
 For an algorithm the built-ins do not cover, register your own callback with
