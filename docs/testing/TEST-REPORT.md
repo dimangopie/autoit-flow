@@ -178,6 +178,20 @@ Sleep 开销，脚本中对这部分留有独立容差。
 - 文档同步：`docs/02-commands/README.md` §3.6、`docs/skills/autoit-flow/SKILL.md`、
   `docs/skills/autoit-flow/references/function-cookbook.md`。
 
+## 11. 页面 UI 结构分析器文档与发布包更新（0.7.1）
+
+- 目标：强调 Agent 在页面布局探索后编写页面 UI 结构分析器，并让模板按页面分组以降低匹配开销。
+- 文档：`SKILL.md` 新增模板分组示例（目录按 app/page 分组，自动扫描当前页面组的模板并返回 Python 字典）；
+  精简冗余章节后，`SKILL.md` 约 14 KB / 237 行 / 约 3.5k token（原约 32.5 KB / 537 行 / 约 8.2k token），
+  详细 API 与 OpenCV 内容保留在 references 和 docs 中按需读取。
+- 发布包更新（0.7.1）：重新构建 `dist/` 与 `release/` 制品，包含统一截图采集参数、精简后的 skill 与页面 UI 分析器示例：
+  `autoit_flow-0.7.1-py3-none-win_amd64.whl`（10.6 MB）、
+  `autoit_flow-0.7.1+offline-cp310-cp310-win_amd64.whl`（112.4 MB）、
+  `autoit-flow-portable-0.7.1-win64.zip`（157.2 MB）。
+  便携包解压自检通过：版本 `0.7.1`、`doctor().healthy=True`、自动使用便携包内置 AutoIt，
+  截图 2560x1600、RapidOCR 识别 87 行、YOLO 检测 2 个目标；标准 wheel 含 199 个文件，
+  内置 skill（约 14 KB / 237 行）、YOLO 模型与 UIA 模块。旧版 0.7.0 制品保留不覆盖。
+
 ## 结论与观察
 
 - 截图 → OCR/颜色定位 → 返回屏幕坐标 → 参数传给点击函数 → 再验证的操作链路在网页与 Slay the Spire 2 上闭环成功；

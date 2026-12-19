@@ -29,7 +29,7 @@ from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 from .watch import WatchAPI
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 
 
 class RequestContext:
