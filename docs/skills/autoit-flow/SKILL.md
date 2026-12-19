@@ -178,6 +178,13 @@ keep an overall timeout. There is no built-in `mode="stable"` today: steady-stat
 observation pattern, not a fixed `sleep` — the wait ends because the observed state proved stable,
 not because a guessed delay elapsed. See `references/function-cookbook.md` for a helper.
 
+Use steady-state watch for **animations, cutscenes, loading screens and other transitions**, but
+guard against small jitter: blinking cursors/carets, clocks, particle effects, hover highlights or
+rendering noise can keep changing the fingerprint and prevent stabilization. Ignore irrelevant
+changing fields in a custom `fingerprint` (or watch only the target's semantic value/geometry), or
+set `frame` pixel/change thresholds tolerant of noise; calibrate `stable_ms` and thresholds on real
+samples instead of requiring pixel-perfect stillness.
+
 Pick `kind` from the observation that actually represents the state (`window`/`process`/`file` for
 lifecycle, `ocr`/`color`/`template`/`detect`/`uia` for UI, `frame` for custom-drawn scenes). Watchers
 do not compose multiple kinds in one call: chain waits/iterators in a helper function, and keep
