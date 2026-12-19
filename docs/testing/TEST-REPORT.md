@@ -162,6 +162,22 @@ Sleep 开销，脚本中对这部分留有独立容差。
   `release/autoit-flow-portable-0.7.0-win64.zip`（157.2 MB）启动自检通过：版本 `0.7.0`、
   可注册 `template_matcher` 回调、内置 skill 含回调参考文档。
 
+## 10. 统一截图采集参数验证（2026-12-19）
+
+- 目标：把 `rect`（虚拟桌面绝对区域）、`window/selector + rect`（窗口可见区域相对区域）、
+  `monitor`（整屏）三种方式统一到同一套采集参数，并让 `observe`、实时 OCR/颜色/模板/检测复用。
+- 实现：`handlers._capture_params/_run_capture` 集中处理参数解析与冲突校验；`screen.au3` 对
+  window+rect 做窗口内裁剪，冲突组合返回 `USAGE_ERROR`；`observe` 增加 `rect`/`monitor` 支持，
+  不传选区时仍保持捕获活动窗口的旧行为。
+- 自动化测试：新增 `tests/python/test_capture_api.py`（10 项），覆盖绝对区域、窗口相对区域、
+  monitor、冲突参数、`observe` 的 rect/monitor/window+rect/默认活动窗口，以及 OCR/检测共享采集逻辑；
+  `test_uia_query.py` 增加真实 AutoIt 窗口集成测试，验证相对区域截图尺寸、桌面 origin、
+  `observe(rect=...)` 与窗口+rect 的坐标换算。
+- 全量结果：`PYTHONPATH=src python -m unittest discover -s tests\python -p "test_*.py" -v`
+  共 **61 项通过**（约 36 秒）。
+- 文档同步：`docs/02-commands/README.md` §3.6、`docs/skills/autoit-flow/SKILL.md`、
+  `docs/skills/autoit-flow/references/function-cookbook.md`。
+
 ## 结论与观察
 
 - 截图 → OCR/颜色定位 → 返回屏幕坐标 → 参数传给点击函数 → 再验证的操作链路在网页与 Slay the Spire 2 上闭环成功；

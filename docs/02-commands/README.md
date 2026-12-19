@@ -190,6 +190,41 @@ with Runtime() as af:
 
 ### 3.6 选区截图与参数传递
 
+三种采集方式使用同一套参数规则，`screen.shot`、`observe(with_screenshot=True)`，以及不传 `image`
+而实时采集的 `ocr.*`、`image.*`、`template.capture/match`、`detect.find`、`watch.*` 都复用这套逻辑：
+
+```python
+with Runtime() as af:
+    # 1) rect：虚拟桌面上的绝对坐标区域（可为负，支持多屏）
+    shot = af.screen.shot(rect={"x": 800, "y": 450, "width": 500, "height": 300})
+
+    # 2) window + rect：rect 相对目标窗口可见区域的左上角，超出窗口的部分会被裁剪
+    panel = af.screen.shot(window={"process": "notepad.exe"},
+                           rect={"x": 0, "y": 0, "width": 400, "height": 200})
+
+    # 3) monitor：整块显示器
+    full = af.screen.shot(monitor=2)
+
+    # observe 同样支持 rect / monitor / window+rect，并与上面的截图结果一致
+    snap = af.observe(rect={"x": 800, "y": 450, "width": 500, "height": 300},
+                      with_screenshot=True)
+    snap_win = af.observe(window={"title": "*Notepad*"},
+                          rect={"x": 0, "y": 0, "width": 400, "height": 200},
+                          with_screenshot=True)
+
+    # 实时采集时可直接把选区交给观察 API，无需先手动截图
+    hit = af.ocr.find("确定", window={"process": "notepad.exe"},
+                      rect={"x": 0, "y": 0, "width": 400, "height": 200})
+```
+
+- 返回值中的 `x/y` 永远是采集结果左上角在**虚拟桌面**中的物理像素坐标；`rect` 模式下就是传入的
+  `x/y`，`window + rect` 模式下是窗口可见区域原点加上相对偏移。
+- `window`/`selector` 可以与 `rect` 组合，但不能与 `monitor` 同时使用；没有 window 时 `rect` 与
+  `monitor` 互斥。冲突参数会抛 `USAGE_ERROR`，不会静默忽略某一个。
+- `observe` 未传 `rect`/`monitor` 时保持原行为：采集当前活动窗口（或指定窗口）的完整可见区域；
+  传入 `rect` 或 `monitor` 时按虚拟桌面/显示器采集，但仍可同时指定窗口用于 `with_uia` 等窗口观察项。
+- 图像坐标与屏幕坐标的衔接仍通过 `origin={"x": shot["x"], "y": shot["y"]}` 完成：
+
 ```python
 with Runtime() as af:
     shot = af.screen.shot(rect={"x": 800, "y": 450, "width": 500, "height": 300})

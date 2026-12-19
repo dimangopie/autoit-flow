@@ -342,6 +342,11 @@ Pass values through normal function arguments and return values:
 - `screen.shot()` returns `{ path, x, y, width, height }` where `(x,y)` is the screen position of
   the image's top-left pixel. Keep it in a local variable and pass what the next function needs
   (`image=shot["path"]`, `origin={"x": shot["x"], "y": shot["y"]}`).
+- Capture targets are explicit: `rect` is absolute virtual-desktop coordinates; `window`/selector +
+  `rect` is relative to the window's visible frame (clipped to the window); `monitor=N` captures a
+  whole display. Do not combine `window` with `monitor`, or `rect` with `monitor` without a window
+  (`USAGE_ERROR`). `observe(rect=..., with_screenshot=True)` and the live OCR/image/template/detect
+  calls accept the same parameters.
 - `image.*` and `ocr.*` work in **image pixels**; pass `origin={"x": shot["x"], "y": shot["y"]}`
   when you need **screen** coords. `image.find` returns `screenX/screenY` (alias `x/y`);
   `ocr.find` returns `screenX/screenY` (`x/y`).
@@ -367,7 +372,12 @@ with Runtime() as af:
     af.windows.info(process="notepad.exe")       # selectors: hwnd | process | title | class_name | index
     af.windows.activate(process="notepad.exe")
     af.windows.tree(process="notepad.exe")
-    shot = af.screen.shot()                      # or rect={x,y,width,height} | monitor=N | window=...
+    shot = af.screen.shot()                      # whole active window; or monitor=N
+    area = af.screen.shot(rect={"x": 100, "y": 100, "width": 400, "height": 300})  # absolute desktop rect
+    panel = af.screen.shot(window={"process": "notepad.exe"},
+                            rect={"x": 0, "y": 0, "width": 400, "height": 200})   # relative to window
+    snap = af.observe(rect={"x": 100, "y": 100, "width": 400, "height": 300},
+                      with_screenshot=True)
     af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=15000)
     hit = af.watch.wait("ocr", text="确认", window={"process": "notepad.exe"},
                         where=lambda r: r["found"], timeout_ms=5000)

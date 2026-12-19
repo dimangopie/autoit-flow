@@ -39,6 +39,10 @@ with Runtime() as af:
         af.input.click(hit["screenX"], hit["screenY"])
 ```
 
+Capture modes: `rect` is absolute virtual-desktop coordinates; `window={"process": ...},
+rect={...}` is relative to the window's visible frame; `monitor=N` is a whole display. The same
+options work with `observe(..., with_screenshot=True)` and live OCR/image/template/detect calls.
+
 ## 3. Region screenshot → YOLO detection → click
 
 ```python

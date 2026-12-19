@@ -91,6 +91,40 @@ class UiaQueryTests(unittest.TestCase):
         self.assertEqual(limited["nodeCount"], 1)
         self.assertTrue(limited["truncated"])
 
+    def test_window_relative_capture_and_observe_rect(self):
+        from PIL import Image
+
+        hwnd = self.window["hwnd"]
+        base = self.rt.screen.shot(hwnd=hwnd)
+        self.assertGreater(base["width"], 100)
+        relative = {"x": 20, "y": 15, "width": 120, "height": 80}
+        rel = self.rt.screen.shot(hwnd=hwnd, rect=relative)
+        self.assertEqual((rel["width"], rel["height"]), (120, 80))
+        self.assertEqual((rel["x"], rel["y"]), (base["x"] + 20, base["y"] + 15))
+        with Image.open(rel["path"]) as image:
+            self.assertEqual(image.size, (120, 80))
+
+        absolute = self.rt.observe(rect={"x": 30, "y": 40, "width": 90, "height": 70},
+                                   with_screenshot=True)
+        self.assertEqual(absolute["screenshot"]["x"], 30)
+        self.assertEqual(absolute["screenshot"]["y"], 40)
+        self.assertEqual((absolute["screenshot"]["width"], absolute["screenshot"]["height"]),
+                         (90, 70))
+
+        window_observe = self.rt.observe(hwnd=hwnd, rect=relative, with_screenshot=True)
+        self.assertEqual(window_observe["window"]["hwnd"], hwnd)
+        self.assertEqual((window_observe["screenshot"]["x"], window_observe["screenshot"]["y"]),
+                         (base["x"] + 20, base["y"] + 15))
+        self.assertEqual((window_observe["screenshot"]["width"],
+                          window_observe["screenshot"]["height"]), (120, 80))
+
+        with self.assertRaises(AfError) as cm:
+            self.rt.screen.shot(hwnd=hwnd, monitor=1)
+        self.assertEqual(cm.exception.code, "USAGE_ERROR")
+        with self.assertRaises(AfError) as cm:
+            self.rt.screen.shot(rect=relative, monitor=1)
+        self.assertEqual(cm.exception.code, "USAGE_ERROR")
+
     def test_observe_with_uia_and_config(self):
         snapshot = self.rt.observe(hwnd=self.window["hwnd"], with_uia=True)
         self.assertIn("uia", snapshot)

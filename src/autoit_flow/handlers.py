@@ -190,6 +190,50 @@ def _activate_if_requested(ctx, args: dict[str, Any]) -> dict[str, Any] | None:
     return window
 
 
+def _capture_params(ctx, args: dict[str, Any], output: Path, *,
+                    window: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build screen.capture args for the three explicit capture modes.
+
+    - no target + rect: absolute virtual-desktop region
+    - window/selector + rect: rect is relative to that window's visible frame
+    - monitor: a whole monitor (cannot be combined with window or rect)
+    """
+    sel = selector_from_args(args)
+    if window is None and sel:
+        window = resolve_window(ctx, args, ["window", "selector", "match"])
+    rect_given = args.get("rect") is not None
+    monitor_given = args.get("monitor") is not None
+    if window is not None and monitor_given:
+        raise AfError(
+            "USAGE_ERROR",
+            "window/selector and monitor cannot be combined",
+            hint="Pass a window selector (optionally with rect relative to the window), "
+                 "or monitor without a window.",
+        )
+    if rect_given and monitor_given and window is None:
+        raise AfError(
+            "USAGE_ERROR",
+            "rect and monitor cannot be combined",
+            hint="rect uses absolute virtual-desktop coordinates; monitor captures a whole display.",
+        )
+    params: dict[str, Any] = {"output": str(output)}
+    if window is not None:
+        params["hwnd"] = window["hwnd"]
+    if rect_given:
+        params["rect"] = _parse_rect(args["rect"])
+    if monitor_given:
+        params["monitor"] = _opt_number(args["monitor"], "monitor")
+    return params
+
+
+def _run_capture(ctx, args: dict[str, Any], output: Path, *,
+                 window: dict[str, Any] | None = None) -> dict[str, Any]:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    params = _capture_params(ctx, args, output, window=window)
+    data = ctx.exec("screen.capture", params)
+    return dict(data) if isinstance(data, dict) else {}
+
+
 # ---------------------------------------------------------------------------
 # system / config
 # ---------------------------------------------------------------------------
@@ -410,20 +454,7 @@ def process_kill(args: dict[str, Any], ctx) -> dict[str, Any]:
 def screen_shot(args: dict[str, Any], ctx) -> dict[str, Any]:
     ensure_data_dirs(ctx.runtime.data_dir)
     output = _resolve_output_path(ctx.runtime, args.get("output"), f"{ctx.trace_id}.png")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    params: dict[str, Any] = {"output": str(output)}
-    sel = selector_from_args(args, ["selector", "window"])
-    if sel:
-        window = resolve_window(ctx, args, ["selector", "window"])
-        params["hwnd"] = window["hwnd"]
-    if args.get("rect") is not None:
-        params["rect"] = _parse_rect(args["rect"])
-    monitor = _opt_number(args.get("monitor"), "monitor")
-    if monitor is not None:
-        params["monitor"] = monitor
-    data = ctx.exec("screen.capture", params)
-    if not isinstance(data, dict):
-        data = {}
+    data = _run_capture(ctx, args, output)
     return {**data, "path": data.get("path") or str(output)}
 
 
@@ -777,6 +808,23 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
             ctx.warn(f"Could not determine active window: {exc}")
     if window:
         snapshot["window"] = window
+    # Explicit rect/monitor capture a screen region, not the active window.
+    # Otherwise observe keeps its original behavior and captures the window.
+    capture_window = window if (sel or (args.get("rect") is None and args.get("monitor") is None)) else None
+
+    def capture_live(output: Path) -> dict[str, Any]:
+        return _run_capture(ctx, args, output, window=capture_window)
+
+    def capture_image() -> tuple[str, dict[str, float] | None]:
+        output = _resolve_output_path(
+            ctx.runtime, args.get("output", args.get("screenshotOutput")), f"{ctx.trace_id}.png")
+        shot = capture_live(output)
+        path = str(shot.get("path") or output)
+        origin = None
+        if "x" in shot and "y" in shot:
+            origin = {"x": float(shot["x"]), "y": float(shot["y"])}
+        return path, origin
+
     if _opt_bool(args.get("withTree")):
         if not window:
             ctx.warn("withTree requested but no target window was resolved; controls omitted.")
@@ -796,13 +844,7 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
     want_screenshot = bool(_opt_bool(args.get("withScreenshot")) or _opt_bool(args.get("screen")) or _opt_bool(args.get("screenshot")))
     if want_screenshot:
         output = _resolve_output_path(ctx.runtime, args.get("output", args.get("screenshotOutput")), f"{ctx.trace_id}.png")
-        output.parent.mkdir(parents=True, exist_ok=True)
-        params: dict[str, Any] = {"output": str(output)}
-        if window:
-            params["hwnd"] = window["hwnd"]
-        shot = ctx.exec("screen.capture", params)
-        if not isinstance(shot, dict):
-            shot = {}
+        shot = capture_live(output)
         snapshot["screenshot"] = {**shot, "path": shot.get("path") or str(output)}
     if _opt_bool(args.get("withUia")):
         if not window:
@@ -832,7 +874,7 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
                 if "x" in shot and "y" in shot:
                     detect_origin = {"x": float(shot["x"]), "y": float(shot["y"])}
             else:
-                detect_image, detect_origin = _capture_if_needed(args, ctx)
+                detect_image, detect_origin = capture_image()
             observe_detect = ((ctx.config().get("observe") or {}).get("detect") or {})
             detect_args = {
                 "conf": observe_detect.get("minConf", 0.3),
@@ -860,7 +902,7 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
                     if "x" in screenshot and "y" in screenshot:
                         template_origin = {"x": float(screenshot["x"]), "y": float(screenshot["y"])}
                 else:
-                    template_image, template_origin = _capture_if_needed(args, ctx)
+                    template_image, template_origin = capture_image()
                 threshold = float(_opt_number(args.get("templateThreshold"), "templateThreshold") or 0.85)
                 results = []
                 for name in names:
@@ -925,19 +967,7 @@ def _capture_if_needed(args: dict[str, Any], ctx) -> tuple[str, dict[str, float]
     if isinstance(given, str) and given:
         return _resolve_image_path(ctx.runtime, given), None
     output = _resolve_output_path(ctx.runtime, args.get("output"), f"{ctx.trace_id}.png")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    params: dict[str, Any] = {"output": str(output)}
-    selector_args = {k: args.get(k) for k in ("hwnd", "window", "selector", "process", "title", "titleRegex", "class", "index") if args.get(k) is not None}
-    if selector_args:
-        window = resolve_window(ctx, selector_args, ["window", "selector", "match"])
-        params["hwnd"] = window["hwnd"]
-    if args.get("rect") is not None:
-        params["rect"] = _parse_rect(args["rect"])
-    if args.get("monitor") is not None:
-        params["monitor"] = _opt_number(args.get("monitor"), "monitor")
-    shot = ctx.exec("screen.capture", params)
-    if not isinstance(shot, dict):
-        shot = {}
+    shot = _run_capture(ctx, args, output)
     path = shot.get("path") or str(output)
     origin = None
     if "x" in shot and "y" in shot:
@@ -1133,19 +1163,7 @@ def template_capture(args: dict[str, Any], ctx) -> dict[str, Any]:
         return result
 
     output = _template_output_path(ctx.runtime, args, f"template-{ctx.trace_id}.png")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    params: dict[str, Any] = {"output": str(output)}
-    selector_args = {k: args.get(k) for k in ("hwnd", "window", "selector", "process", "title", "titleRegex", "class", "index") if args.get(k) is not None}
-    if selector_args:
-        window = resolve_window(ctx, selector_args, ["window", "selector", "match"])
-        params["hwnd"] = window["hwnd"]
-    if args.get("rect") is not None:
-        params["rect"] = _parse_rect(args["rect"])
-    if args.get("monitor") is not None:
-        params["monitor"] = _opt_number(args.get("monitor"), "monitor")
-    shot = ctx.exec("screen.capture", params)
-    if not isinstance(shot, dict):
-        shot = {}
+    shot = _run_capture(ctx, args, output)
     path = shot.get("path") or str(output)
     result: dict[str, Any] = {
         "path": path,
