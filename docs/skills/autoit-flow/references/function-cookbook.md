@@ -163,6 +163,39 @@ def watch_dialog_closed(af, title, timeout_ms=10000):
   visual/text/control state. Chain watchers in a helper rather than expecting one watcher to watch
   multiple kinds at once.
 
+### Steady-state watch (wait until the UI settles)
+
+A matching condition can be true while a loading animation, transition or refresh is still
+running. Wait for both the condition and a stable fingerprint for `stable_ms`:
+
+```python
+import time
+
+def wait_stable(af, kind, condition=None, *, stable_ms=500, timeout_ms=5000,
+                interval_ms=100, **options):
+    last_fp, stable_since = None, None
+    for event in af.watch.iter(kind, mode="match", where=lambda _v: True,
+                               interval_ms=interval_ms, timeout_ms=timeout_ms,
+                               include_initial=True, **options):
+        now = time.monotonic()
+        ok = condition is None or condition(event["value"])
+        if not ok or event["fingerprint"] != last_fp:
+            last_fp, stable_since = event["fingerprint"], now
+        elif (now - stable_since) * 1000 >= stable_ms:
+            return event
+    raise TimeoutError("UI did not reach a stable state")
+
+# Example: wait until "确定" is visible AND the OCR snapshot has been unchanged for 400 ms.
+ev = wait_stable(af, "ocr", condition=lambda v: v["found"],
+                 text="确定", window={"process": "YourApp.exe"}, stable_ms=400)
+```
+
+- Reset stability on any fingerprint change or condition becoming false; keep an overall timeout.
+- For game/custom-drawn scenes, use `kind="frame"` and require `event["value"]["changeRatio"]`
+  below `change_threshold` for several consecutive polls instead of OCR fingerprints.
+- This is still observation-driven: do not replace the stability window with a guessed fixed
+  `sleep`. There is no built-in `mode="stable"`; this helper is the reusable pattern.
+
 ## 8. Checklist
 
 - No hidden state; pass values as function arguments.

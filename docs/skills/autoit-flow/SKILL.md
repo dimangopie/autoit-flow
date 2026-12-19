@@ -165,6 +165,19 @@ template below to guide the observation-first style, and choose the lightest wat
   periodic window/rect captures (`change_threshold` and `pixel_threshold`) and is the right choice
   when a game has no accessible controls and no stable text/color anchor.
 
+**Steady-state watch (稳态监听)**: a match is not the same as a settled UI. Loading spinners,
+animations, delayed dialogs and list refreshes can produce a true predicate while the scene is
+still moving. For actions that require a stable screen (clicking a button after a transition,
+reading a value, starting an input), combine the target predicate with a stability window: keep
+sampling and require the **same fingerprint (or `frame` change ratio below threshold) for
+`stable_ms`** — for example 300–500 ms — before acting; reset the timer whenever the fingerprint,
+target visibility or geometry changes. Implement it in a helper with `watch.iter(mode="match",
+where=lambda _v: True, ...)` tracking `event["fingerprint"]` and `time.monotonic()`, or on
+`kind="frame"` with `event["value"]["changeRatio"]`; combine it with the target check and always
+keep an overall timeout. There is no built-in `mode="stable"` today: steady-state watch is an
+observation pattern, not a fixed `sleep` — the wait ends because the observed state proved stable,
+not because a guessed delay elapsed. See `references/function-cookbook.md` for a helper.
+
 Pick `kind` from the observation that actually represents the state (`window`/`process`/`file` for
 lifecycle, `ocr`/`color`/`template`/`detect`/`uia` for UI, `frame` for custom-drawn scenes). Watchers
 do not compose multiple kinds in one call: chain waits/iterators in a helper function, and keep

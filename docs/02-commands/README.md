@@ -323,6 +323,40 @@ with Runtime() as af:
   `mode="change"` 按返回值的指纹变化触发，`mode="match"` 按 `where(value)` 触发；默认谓词依次看
   `changed`、`found`、真值。
 
+### 3.9 稳态监听（Steady-state watch）
+
+监听不要只等“目标出现”：加载动画、过渡效果、延迟弹窗、列表刷新都可能让条件暂时为真，但界面
+尚未稳定。**稳态监听**是在满足目标条件后，继续观察并要求目标/画面在连续采样中保持不变达到一段
+稳定时间（例如 `stable_ms=500`），才认为可以安全操作；期间任何指纹变化、目标消失或几何变化都会
+重置计时，并始终设置总超时。它和固定 `sleep` 的区别是：等待结束是因为“观察到了稳定状态”，不是
+因为猜了一段时间。
+
+目前没有内置的 `mode="stable"`，可以用 `watch.iter(mode="match", where=lambda _v: True)` 读取每轮
+`event["fingerprint"]` 自己实现；游戏画面也可以用 `kind="frame"` 的 `changeRatio` 判断连续多帧
+低于阈值。示例：
+
+```python
+import time
+
+def wait_stable(af, kind, condition=None, stable_ms=500, timeout_ms=5000, **options):
+    last_fp, stable_since = None, None
+    for event in af.watch.iter(
+        kind, mode="match", where=lambda _v: True,
+        interval_ms=options.pop("interval_ms", 100),
+        timeout_ms=timeout_ms, include_initial=True, **options,
+    ):
+        now = time.monotonic()
+        ok = condition is None or condition(event["value"])
+        if not ok or event["fingerprint"] != last_fp:
+            last_fp, stable_since = event["fingerprint"], now
+        elif (now - stable_since) * 1000 >= stable_ms:
+            return event
+    raise TimeoutError("UI did not reach a stable state")
+```
+
+使用时把 `condition` 设为目标谓词（如 `lambda v: v["found"]`），并在调用 `wait_stable` 后再次用新
+截图验证操作结果。
+
 ## 4. 观察优先，坐标兜底
 
 不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、模板匹配、YOLO 检测）
