@@ -20,11 +20,12 @@ docs/
 | 章节 | 内容 |
 | --- | --- |
 | [01 快速开始](01-getting-started/README.md) | 环境要求、安装、首次运行、第一个可复用函数 |
-| [02 API 与观察](02-commands/README.md) | Runtime 命名空间、窗口/输入/进程、颜色/OCR/YOLO 检测观察原语 |
+| [02 API 与观察](02-commands/README.md) | Runtime 命名空间、窗口/输入/进程、颜色/OCR/语义布局/YOLO 检测观察原语、可选热 Runtime |
 | [03 代码与函数复用](03-code-reuse/README.md) | 函数规范、模块组织、参数传递与函数组合；流程引擎已移除 |
 | [04 Agent 使用](04-agent/README.md) | Agent 工作循环、skill 使用方式、观察优先原则 |
 | [Agent skill](skills/autoit-flow/SKILL.md) | 随项目发行的完整 playbook（含编码规范） |
-| [函数配方](skills/autoit-flow/references/function-cookbook.md) | OCR/颜色/YOLO 检测/选区/函数复用配方 |
+| [Skill 说明与打包](skills/autoit-flow/README.md) | Skill 功能、自动化子项目 README 标准、目录校验与 skill 压缩包生成脚本 |
+| [函数配方](skills/autoit-flow/references/function-cookbook.md) | OCR/颜色/语义布局/热 Runtime/YOLO 检测/选区/函数复用配方 |
 | [示例函数](../examples/reusable_functions.py) | 可复制的定位/点击 helper |
 | [实现契约](reference/CONTRACTS.md) | 模块接口与协议（开发者参考） |
 | [测试报告](testing/TEST-REPORT.md) | 网页、Photoshop、Steam 游戏场景验证 |

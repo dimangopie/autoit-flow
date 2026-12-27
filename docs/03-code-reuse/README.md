@@ -20,19 +20,22 @@ AutoIt Flow 通常不是主项目，而是主项目下的一个子项目，放�
 
 ```
 main_project/
-  autoit-flow/                 # 固定子项目文件夹，不是主项目本身
-    automation/
-      __init__.py
-      common.py                # find_text / click_text / find_color / click_color / verify_*
-      yourapp.py               # 基于 common 的应用函数
-    scripts/
-      do_task.py               # 组合函数完成一次任务
-    templates/                 # 大量模板文件（可按应用/状态分组）
-    docs/
-      apps/                    # 软件说明书：界面/状态图、元素规律、分辨率/DPI、注意事项
-      scripts/                 # 脚本使用说明：用途、输入、步骤、限制
-    tests/
-      test_common.py           # 合成图片或 fake Runtime 单测
+└── autoit-flow/               # 固定子项目文件夹，不是主项目本身
+    ├── README.md
+    ├── release/
+    │   └── skill-<name>-<version>.zip   # generated skill zip
+    ├── automation/
+    │   ├── __init__.py
+    │   ├── common.py          # find_text / click_text / find_color / click_color / verify_*
+    │   └── yourapp.py         # 基于 common 的应用函数
+    ├── scripts/
+    │   └── do_task.py         # 组合函数完成一次任务
+    ├── templates/             # 大量模板文件（可按应用/状态分组）
+    ├── docs/
+    │   ├── apps/              # 软件说明书：界面/状态图、元素规律、分辨率/DPI、注意事项
+    │   └── scripts/           # 脚本使用说明：用途、输入、步骤、限制
+    └── tests/
+        └── test_common.py     # 合成图片或 fake Runtime 单测
 ```
 
 模板、脚本和文档各自独立成文件夹，且都归属在 `autoit-flow/` 子项目内，不散落在
@@ -40,6 +43,11 @@ main_project/
 指向子项目，让 `af.template.*` 使用 `autoit-flow/templates/`（默认 `Runtime()` 使用
 `%APPDATA%\autoit-flow\templates`）。任务脚本从 `scripts/` 运行或把子项目目录加入
 `PYTHONPATH` 后导入 `automation/`。
+
+`README.md` 按 autoit-flow skill 的 README 标准编写（front matter 必填 `name`、`version`、
+`description`、`entry`，加固定章节）；可用 skill 的 `scripts/validate_skill.py` 校验，
+`scripts/build_skill.py` 生成 `release/skill-<name>-<version>.zip`。完整标准见
+[skill README](../skills/autoit-flow/README.md)。
 
 `examples/reusable_functions.py` 是一份可直接复制的最小实现；`examples/action_template.py`
 是更短的动作函数模板（用 `watch.wait` 等待状态，而不是固定 `sleep`）。

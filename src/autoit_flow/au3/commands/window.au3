@@ -41,6 +41,12 @@ Func _WindowInfo($h)
 	$d.Item("y") = $iTop
 	$d.Item("width") = $iRight - $iLeft
 	$d.Item("height") = $iBottom - $iTop
+	Local $dRect = _NewDict()
+	$dRect.Item("x") = $iLeft
+	$dRect.Item("y") = $iTop
+	$dRect.Item("width") = $iRight - $iLeft
+	$dRect.Item("height") = $iBottom - $iTop
+	$d.Item("rect") = $dRect
 	$d.Item("visible") = _WinVisible($h)
 	$d.Item("minimized") = _WinMinimized($h)
 	$d.Item("active") = (_GetForeground() = $h)

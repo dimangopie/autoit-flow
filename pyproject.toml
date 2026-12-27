@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autoit-flow"
-version = "0.7.1"
+version = "0.8.1"
 description = "Python API library for structured Windows desktop automation with AutoIt"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
@@ -13,6 +13,7 @@ dependencies = [
   "numpy>=1.24",
   "onnxruntime>=1.17",
   "rapidocr-onnxruntime>=1.4.4",
+  "remotefunc>=0.1.0,<0.2",
 ]
 
 [tool.setuptools]

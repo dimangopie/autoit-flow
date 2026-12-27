@@ -124,6 +124,80 @@ Func _MouseMoveAbs($iX, $iY)
 	Return _MouseEvent(0xC001, $iX, $iY)
 EndFunc
 
+; ---------------------------------------------------------------------------
+; Process integrity preflight (Windows UIPI drops input into higher-integrity
+; windows without an error). Return -1 when the level cannot be determined.
+; ---------------------------------------------------------------------------
+
+Func _AfIntegrityLevel($hProcess)
+	If Not $hProcess Then Return -1
+	Local $hToken = _Security__OpenProcessToken($hProcess, 0x0008) ; TOKEN_QUERY
+	If @error Or Not $hToken Then Return SetError(1, 0, -1)
+	Local $tInfo = _Security__GetTokenInformation($hToken, 25) ; TokenIntegrityLevel
+	Local $iErr = @error
+	DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $hToken)
+	If $iErr Or Not IsDllStruct($tInfo) Then Return SetError(1, 0, -1)
+	Local $tLabel = DllStructCreate("ptr Sid; dword Attributes", DllStructGetPtr($tInfo))
+	Local $pSid = DllStructGetData($tLabel, "Sid")
+	If $pSid = 0 Then Return -1
+	Local $aCount = DllCall("advapi32.dll", "ptr", "GetSidSubAuthorityCount", "ptr", $pSid)
+	If @error Or Not IsArray($aCount) Or $aCount[0] = 0 Then Return -1
+	Local $tCount = DllStructCreate("byte", $aCount[0])
+	Local $iCount = DllStructGetData($tCount, 1)
+	If $iCount <= 0 Then Return -1
+	Local $aRid = DllCall("advapi32.dll", "ptr", "GetSidSubAuthority", "ptr", $pSid, "dword", $iCount - 1)
+	If @error Or Not IsArray($aRid) Or $aRid[0] = 0 Then Return -1
+	Local $tRid = DllStructCreate("dword", $aRid[0])
+	Return DllStructGetData($tRid, 1)
+EndFunc
+
+Func _AfIntegrityName($iRid)
+	Switch $iRid
+		Case 0x0000
+			Return "Untrusted"
+		Case 0x1000
+			Return "Low"
+		Case 0x2000
+			Return "Medium"
+		Case 0x3000
+			Return "High"
+		Case 0x4000
+			Return "System"
+		Case 0x5000
+			Return "Protected"
+	EndSwitch
+	If $iRid < 0 Then Return "unknown"
+	Return "0x" & Hex($iRid)
+EndFunc
+
+Func _AfWindowIntegrity($hWnd)
+	Local $iPid = _WinPid($hWnd)
+	If $iPid <= 0 Then Return -1
+	Local $aProc = DllCall("kernel32.dll", "handle", "OpenProcess", "dword", 0x1000, "bool", False, "dword", $iPid)
+	If @error Or Not IsArray($aProc) Or Not $aProc[0] Then Return -1
+	Local $iLevel = _AfIntegrityLevel($aProc[0])
+	DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $aProc[0])
+	Return $iLevel
+EndFunc
+
+Func _AfWindowAtPoint($iX, $iY)
+	Local $tPoint = DllStructCreate("long X;long Y")
+	DllStructSetData($tPoint, "X", $iX)
+	DllStructSetData($tPoint, "Y", $iY)
+	Return _WinAPI_WindowFromPoint($tPoint)
+EndFunc
+
+Func _AfAssertInputAllowed($hWnd)
+	If Not $hWnd Then Return True
+	Local $iSelf = _AfIntegrityLevel(_WinAPI_GetCurrentProcess())
+	If $iSelf < 0 Then Return True
+	Local $iTarget = _AfWindowIntegrity($hWnd)
+	If $iTarget < 0 Then Return True
+	If $iSelf >= $iTarget Then Return True
+	_Fail("UIPI_BLOCKED", "input target has higher integrity than this Runtime (target=" & _AfIntegrityName($iTarget) & ", runtime=" & _AfIntegrityName($iSelf) & "). Windows UIPI drops synthetic input silently. Start the hot Runtime daemon from a Medium/High-integrity interactive desktop session instead of a Low-integrity sandboxed shell.")
+	Return False
+EndFunc
+
 Func _MouseButtonFlags($sButton)
 	Switch StringLower($sButton)
 		Case "", "left", "l"
@@ -443,6 +517,7 @@ Func _CmdInputClick($p)
 	EndIf
 	Local $aMods = _ParseMods(_Get($p, "mods", ""))
 	Local $bDouble = _ToBool(_Get($p, "double", False), False)
+	If Not _AfAssertInputAllowed(_AfWindowAtPoint($iX, $iY)) Then Return
 	_MouseMoveAbs($iX, $iY)
 	Sleep(30)
 	_ModsDown($aMods)
@@ -539,6 +614,7 @@ Func _CmdInputMove($p)
 		$iFromY = $aPos[1]
 	EndIf
 	Local $iDuration = _ToNum(_Get($p, "durationMs", 0), 0)
+	If Not _AfAssertInputAllowed(_AfWindowAtPoint($iX, $iY)) Then Return
 	If $iDuration > 0 Then
 		Local $iSteps = _ToNum(_Get($p, "steps", 0), 0)
 		If $iSteps <= 0 Then $iSteps = Round($iDuration / 10) + 1
@@ -676,6 +752,7 @@ Func _CmdInputKey($p)
 		_Fail("USAGE_ERROR", "keys must be a non-empty string or string array")
 		Return
 	EndIf
+	If Not _AfAssertInputAllowed(_GetForeground()) Then Return
 	Local $iDelay = _ToNum(_Get($p, "delayMs", 40), 40)
 	If $iDelay < 0 Then $iDelay = 0
 	For $i = 0 To UBound($aKeys) - 1
@@ -753,6 +830,7 @@ Func _CmdInputType($p)
 		_Fail("USAGE_ERROR", "method must be one of: auto, send, clipboard")
 		Return
 	EndIf
+	If Not _AfAssertInputAllowed(_GetForeground()) Then Return
 	Local $iDelay = _ToNum(_Get($p, "delayMs", 0), 0)
 	Local $bAscii = True
 	For $i = 1 To StringLen($sText)

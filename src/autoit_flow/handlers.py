@@ -14,6 +14,7 @@ from typing import Any
 from .config import ensure_data_dirs, update_config
 from .errors import AfError
 from .image import find_color, load_image, parse_origin, sample_color
+from .layout import DEFAULT_LABEL_PROXIMITY_PX, analyze_layout, find_layout_elements
 from .ocr import find_ocr_matches, read_image_text
 from .permissions import (
     process_kill_candidates,
@@ -345,6 +346,12 @@ def _opt_int(value: Any, name: str, low: int, high: int) -> int | None:
     return result
 
 
+def _is_chromium_window(window: dict[str, Any]) -> bool:
+    """Chromium/Electron windows often expose a sparse tree and can stall UIA."""
+    window_class = str(window.get("class") or "")
+    return window_class.startswith("Chrome_WidgetWin")
+
+
 def _uia_query_window(ctx, window: dict[str, Any], *, view: Any = None, depth: Any = None,
                       max_nodes: Any = None, timeout_ms: Any = None) -> dict[str, Any]:
     cfg_uia = ((ctx.config().get("observe") or {}).get("uia") or {})
@@ -368,7 +375,32 @@ def _uia_query_window(ctx, window: dict[str, Any], *, view: Any = None, depth: A
         "maxNodes": max_nodes_int,
         "timeoutMs": timeout_int,
     }
-    data = ctx.exec("uia.query", params, timeout_ms=max(15000, timeout_int + 5000))
+    exec_timeout = max(15000, timeout_int + 5000)
+    if _is_chromium_window(window):
+        # A blocked Chromium UIA call holds the serialized hot Runtime; do not
+        # let one query occupy it for the full 15-30 s fallback window.
+        exec_timeout = min(exec_timeout, 8000)
+    try:
+        data = ctx.exec("uia.query", params, timeout_ms=exec_timeout)
+    except AfError as exc:
+        if exc.code != "TIMEOUT" or not _is_chromium_window(window):
+            raise
+        ctx.warn("uia.query timed out on a Chromium/Electron window; using an empty timedOut "
+                 "result. Use screenshot + OCR/layout for this window.")
+        return {
+            "hwnd": window["hwnd"],
+            "view": view.lower(),
+            "root": None,
+            "nodeCount": 0,
+            "truncated": True,
+            "timedOut": True,
+            "maxDepth": depth_int,
+            "maxNodes": max_nodes_int,
+            "elapsedMs": exec_timeout,
+            "error": exc.to_payload(),
+            "hint": "Chromium/Electron UIA timed out. Prefer OCR/layout plus screenshots; "
+                    "try a shallow probe (depth=2, maxNodes=50, timeoutMs=1000) only if controls are needed.",
+        }
     return data if isinstance(data, dict) else {}
 
 
@@ -473,8 +505,36 @@ def input_click(args: dict[str, Any], ctx) -> dict[str, Any]:
     if isinstance(target, dict):
         x = _opt_number(target.get("x"), "target.x") if x is None else x
         y = _opt_number(target.get("y"), "target.y") if y is None else y
+    element = args.get("element")
+    element_id = args.get("elementId")
+    source_element: dict[str, Any] | None = None
+    if isinstance(element, dict):
+        source_element = element
+    elif element is not None:
+        raise AfError("USAGE_ERROR", "element must be an element object from layout.analyze/find/observe")
+    if element_id not in (None, ""):
+        if not isinstance(element_id, str):
+            raise AfError("USAGE_ERROR", "elementId must be a string")
+        source_element = ctx.runtime._resolve_element(element_id)
+        if source_element is None:
+            raise AfError(
+                "TARGET_NOT_FOUND",
+                f"element id not found: {element_id}",
+                hint="Run observe(with_layout=True) or layout.analyze first and use an id from its elements.",
+            )
+    if source_element is not None and (x is None or y is None):
+        screen_x = _opt_number(source_element.get("screenX"), "element.screenX")
+        screen_y = _opt_number(source_element.get("screenY"), "element.screenY")
+        if screen_x is None or screen_y is None:
+            raise AfError(
+                "USAGE_ERROR",
+                "element has no screen coordinates",
+                hint="Analyze a live capture (window/rect/monitor) or pass origin so the element carries screenX/screenY.",
+            )
+        x = screen_x if x is None else x
+        y = screen_y if y is None else y
     if x is None or y is None:
-        raise AfError("USAGE_ERROR", "input.click requires x and y")
+        raise AfError("USAGE_ERROR", "input.click requires x and y, an element, or an elementId")
     button = (_opt_string(args.get("button"), "button") or "left").lower()
     if button not in ("left", "right", "middle"):
         raise AfError("USAGE_ERROR", f'button must be left | right | middle (got "{button}")')
@@ -494,6 +554,13 @@ def input_click(args: dict[str, Any], ctx) -> dict[str, Any]:
         out["mods"] = mods
     if window:
         out["window"] = window
+    if source_element is not None:
+        out["elementId"] = source_element.get("id")
+        out["element"] = {
+            key: source_element.get(key)
+            for key in ("id", "type", "text", "bbox", "clickable")
+            if key in source_element
+        }
     return out
 
 
@@ -794,6 +861,17 @@ def wait_for(args: dict[str, Any], ctx) -> dict[str, Any]:
                   details={"for": kind, "elapsedMs": elapsed, "timeoutMs": timeout_ms, **condition_summary()})
 
 
+def _layout_flag(value: Any, default: bool = True) -> bool:
+    flag = _opt_bool(value)
+    return default if flag is None else flag
+
+
+def _layout_label_proximity(args: dict[str, Any]) -> float:
+    value = _opt_number(args.get("labelProximityPx", args.get("layoutLabelProximityPx")),
+                        "labelProximityPx")
+    return DEFAULT_LABEL_PROXIMITY_PX if value is None else value
+
+
 def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
     snapshot: dict[str, Any] = {"capturedAt": _dt.datetime.now(_dt.timezone.utc).isoformat().replace("+00:00", "Z")}
     sel = selector_from_args(args, ["selector", "window"])
@@ -815,7 +893,11 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
     def capture_live(output: Path) -> dict[str, Any]:
         return _run_capture(ctx, args, output, window=capture_window)
 
+    captured: dict[str, Any] = {}
+
     def capture_image() -> tuple[str, dict[str, float] | None]:
+        if captured.get("path"):
+            return str(captured["path"]), captured.get("origin")
         output = _resolve_output_path(
             ctx.runtime, args.get("output", args.get("screenshotOutput")), f"{ctx.trace_id}.png")
         shot = capture_live(output)
@@ -823,7 +905,18 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
         origin = None
         if "x" in shot and "y" in shot:
             origin = {"x": float(shot["x"]), "y": float(shot["y"])}
+        captured["path"] = path
+        captured["origin"] = origin
         return path, origin
+
+    def visual_image() -> tuple[str, dict[str, float] | None]:
+        shot = snapshot.get("screenshot")
+        if isinstance(shot, dict) and shot.get("path"):
+            origin = None
+            if "x" in shot and "y" in shot:
+                origin = {"x": float(shot["x"]), "y": float(shot["y"])}
+            return str(shot["path"]), origin
+        return capture_image()
 
     if _opt_bool(args.get("withTree")):
         if not window:
@@ -861,8 +954,38 @@ def observe(args: dict[str, Any], ctx) -> dict[str, Any]:
                 )
             except Exception as exc:
                 ctx.warn(f"UIA observation failed: {exc}")
-    if _opt_bool(args.get("withOcr")):
-        ctx.warn("OCR observation snapshot is not implemented; call Runtime.ocr.read()/find() instead.")
+    want_ocr = bool(_opt_bool(args.get("withOcr")))
+    want_layout = bool(_opt_bool(args.get("withLayout")))
+    if want_ocr or want_layout:
+        image_path, visual_origin = visual_image()
+        ocr_result = None
+        if want_ocr:
+            try:
+                ocr_result = read_image_text(image_path)
+                snapshot["ocr"] = {"image": image_path, **ocr_result}
+                if visual_origin:
+                    snapshot["ocr"]["origin"] = visual_origin
+            except Exception as exc:
+                ctx.warn(f"withOcr failed: {exc}")
+        if want_layout:
+            try:
+                scene = analyze_layout(
+                    image_path,
+                    origin=visual_origin,
+                    ocr_result=ocr_result,
+                    detect_buttons=_layout_flag(args.get("layoutDetectButtons", args.get("detectButtons"))),
+                    detect_panels=_layout_flag(args.get("layoutDetectPanels", args.get("detectPanels"))),
+                    detect_inputs=_layout_flag(args.get("layoutDetectInputs", args.get("detectInputs"))),
+                    label_proximity_px=_layout_label_proximity(args),
+                    id_prefix=f"{ctx.trace_id[:8]}:",
+                )
+                scene["id"] = ctx.trace_id[:8]
+                snapshot["layout"] = scene
+                snapshot["elements"] = scene["elements"]
+                snapshot["snapshotId"] = ctx.trace_id
+                ctx.runtime._remember_elements(scene["elements"])
+            except Exception as exc:
+                ctx.warn(f"withLayout failed: {exc}")
     if args.get("detectDesc"):
         ctx.warn("Open-vocabulary detectDesc is not implemented; use Runtime.detect.find(classes=[...]) instead.")
     if _opt_bool(args.get("withDetect")):
@@ -1042,6 +1165,22 @@ def ocr_read(args: dict[str, Any], ctx) -> dict[str, Any]:
     return out
 
 
+def _ocr_match_view(match: dict[str, Any], origin: dict[str, float] | None) -> dict[str, Any]:
+    """Return one OCR match with stable text/bbox aliases and screen coordinates."""
+    item = dict(match)
+    item.setdefault("text", item.get("lineText") or item.get("match") or "")
+    item.setdefault("lineText", item.get("text", ""))
+    item.setdefault("bbox", {"x": item["x"], "y": item["y"],
+                             "width": item["width"], "height": item["height"]})
+    if origin:
+        item["origin"] = dict(origin)
+        item["screenX"] = origin["x"] + item["centerX"]
+        item["screenY"] = origin["y"] + item["centerY"]
+        item["screenBbox"] = {"x": origin["x"] + item["x"], "y": origin["y"] + item["y"],
+                              "width": item["width"], "height": item["height"]}
+    return item
+
+
 def ocr_find(args: dict[str, Any], ctx) -> dict[str, Any]:
     pattern = args.get("text") or args.get("pattern")
     if not isinstance(pattern, str) or not pattern:
@@ -1052,6 +1191,7 @@ def ocr_find(args: dict[str, Any], ctx) -> dict[str, Any]:
     case_sensitive = bool(_opt_bool(args.get("caseSensitive")))
     matches = find_ocr_matches(result, pattern, regex=regex, case_sensitive=case_sensitive,
                                occurrence=1, max_results=200)
+    matches = [_ocr_match_view(match, origin) for match in matches]
     occurrence = max(1, int(_opt_number(args.get("occurrence"), "occurrence") or 1))
     match = matches[occurrence - 1] if occurrence - 1 < len(matches) else None
     base: dict[str, Any] = {"image": image}
@@ -1116,6 +1256,86 @@ def detect_find(args: dict[str, Any], ctx) -> dict[str, Any]:
 
 def detect_models(args: dict[str, Any], ctx) -> dict[str, Any]:
     return ctx.runtime._detector.models()
+
+
+def _layout_scene(args: dict[str, Any], ctx) -> dict[str, Any]:
+    given = args.get("image") or args.get("path")
+    if isinstance(given, str) and given:
+        image_path = _resolve_image_path(ctx.runtime, given)
+        origin = _vision_origin(args)
+    else:
+        image_path, cap_origin = _capture_if_needed(args, ctx)
+        origin = _vision_origin(args) or cap_origin
+    scene = analyze_layout(
+        image_path,
+        origin=origin,
+        detect_buttons=_layout_flag(args.get("detectButtons", args.get("layoutDetectButtons"))),
+        detect_panels=_layout_flag(args.get("detectPanels", args.get("layoutDetectPanels"))),
+        detect_inputs=_layout_flag(args.get("detectInputs", args.get("layoutDetectInputs"))),
+        label_proximity_px=_layout_label_proximity(args),
+        id_prefix=f"{ctx.trace_id[:8]}:",
+    )
+    scene["id"] = ctx.trace_id[:8]
+    ctx.runtime._remember_elements(scene["elements"])
+    return scene
+
+
+def layout_analyze(args: dict[str, Any], ctx) -> dict[str, Any]:
+    return _layout_scene(args, ctx)
+
+
+def layout_find(args: dict[str, Any], ctx) -> dict[str, Any]:
+    scene = args.get("scene")
+    if scene is None:
+        scene = _layout_scene(args, ctx)
+    elif not isinstance(scene, dict):
+        raise AfError("USAGE_ERROR", "scene must be a layout scene dict returned by layout.analyze/observe")
+    text = args.get("text")
+    if text is None:
+        text = args.get("pattern")
+    type_filter = args.get("type")
+    if type_filter is None:
+        type_filter = args.get("role")
+    clickable_arg = args.get("clickable")
+    clickable = _opt_bool(clickable_arg) if clickable_arg is not None else None
+    matches = find_layout_elements(
+        scene.get("elements") or [],
+        text=text,
+        type=type_filter,
+        clickable=clickable,
+        min_confidence=_opt_number(args.get("minConfidence", args.get("minConf")), "minConfidence"),
+        within=args.get("within"),
+        regex=bool(_opt_bool(args.get("regex"))),
+        case_sensitive=bool(_opt_bool(args.get("caseSensitive"))),
+    )
+    occurrence = max(1, int(_opt_number(args.get("occurrence"), "occurrence") or 1))
+    max_results = _opt_number(args.get("maxResults"), "maxResults")
+    limit = min(500, max(1, int(max_results))) if max_results is not None else 500
+    element = matches[occurrence - 1] if occurrence <= len(matches) else None
+    base: dict[str, Any] = {
+        "found": element is not None,
+        "occurrence": occurrence,
+        "total": len(matches),
+        "matches": matches[:limit],
+        "image": scene.get("image"),
+        "width": scene.get("width"),
+        "height": scene.get("height"),
+    }
+    if scene.get("id"):
+        base["sceneId"] = scene.get("id")
+    origin = scene.get("origin")
+    if origin:
+        base["origin"] = origin
+    keys = ("id", "type", "text", "label", "clickable", "confidence", "windowId",
+            "bbox", "imageX", "imageY", "screenX", "screenY", "screenBbox", "x", "y", "source")
+    if element is not None:
+        for key in keys:
+            if key in element:
+                base[key] = element[key]
+    else:
+        for key in keys:
+            base[key] = None
+    return base
 
 
 def _template_names(value: Any) -> list[str]:
@@ -1287,6 +1507,8 @@ def register_core_handlers(runtime) -> None:
         "detect.find": detect_find,
         "detect.models": detect_models,
         "detect.desc": detect_desc_unavailable,
+        "layout.analyze": layout_analyze,
+        "layout.find": layout_find,
         "template.list": template_list,
         "template.capture": template_capture,
         "template.match": template_match,

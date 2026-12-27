@@ -97,6 +97,8 @@ with Runtime() as af:
 - `image.info` 读取图片尺寸；`ocr.read` 用内置 RapidOCR 模型识别中英文文字，没有文字也返回正常结果。
 - `detect.find` 用本地 YOLO11n（ONNX Runtime，COCO 80 类）做目标检测；首次调用若 `models/` 下没有模型会自动下载约
   10.9 MB 的权重并校验，之后复用本地缓存。默认模型不擅长识别通用 UI 按钮，按钮/文本仍优先用控件树、OCR、颜色。
+- `layout.analyze(shot["path"], origin=...)` 在 RapidOCR 之上给出窗口与 `button`/`input`/`label`/`text`
+  语义元素、元素 ID 和屏幕坐标，适合 UIA 稀疏的 Electron/Chrome 界面；角色为启发式候选，操作前需复核。
 
 ## 4. 第一次动作与函数复用
 

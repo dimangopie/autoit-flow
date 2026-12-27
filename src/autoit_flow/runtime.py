@@ -29,7 +29,7 @@ from .handlers import register_core_handlers, register_vision_handlers
 from .traces import TraceStore, summarize_trace_data
 from .watch import WatchAPI
 
-VERSION = "0.7.1"
+VERSION = "0.8.1"
 
 
 class RequestContext:
@@ -83,6 +83,8 @@ class Runtime:
         self._executor_key: tuple[str, str] | None = None
         self._handlers: dict[str, Any] = {}
         self._watches: list[Any] = []
+        self._elements: dict[str, dict[str, Any]] = {}
+        self._elements_lock = threading.Lock()
         if config:
             update_config(self.data_dir, config)
         self._detector = DetectionEngine(self)
@@ -99,6 +101,7 @@ class Runtime:
         self.image = ImageAPI(self)
         self.ocr = OcrAPI(self)
         self.detect = DetectAPI(self)
+        self.layout = LayoutAPI(self)
         self.callbacks = CallbackAPI(self)
         self.template = TemplateAPI(self)
         self.uia = UiaAPI(self)
@@ -122,6 +125,8 @@ class Runtime:
                 pass
         self._watches.clear()
         self._detector.close()
+        with self._elements_lock:
+            self._elements.clear()
         if self._executor is not None:
             self._executor.close()
             self._executor = None
@@ -148,6 +153,25 @@ class Runtime:
 
     def action_names(self) -> list[str]:
         return list(self._handlers.keys())
+
+    # -- snapshot element registry -----------------------------------------
+
+    def _remember_elements(self, elements: list[dict[str, Any]], *, limit: int = 2000) -> None:
+        """Register layout elements (by id) so input.click(element_id=...) can resolve them."""
+        with self._elements_lock:
+            for element in elements:
+                element_id = element.get("id")
+                if not isinstance(element_id, str) or not element_id:
+                    continue
+                self._elements.pop(element_id, None)
+                self._elements[element_id] = dict(element)
+            while len(self._elements) > limit:
+                del self._elements[next(iter(self._elements))]
+
+    def _resolve_element(self, element_id: str) -> dict[str, Any] | None:
+        with self._elements_lock:
+            element = self._elements.get(element_id)
+            return dict(element) if element is not None else None
 
     def skill_dir(self) -> str:
         """Return the bundled Agent skill directory shipped in release wheels."""
@@ -242,12 +266,17 @@ class Runtime:
         mapping = {
             "with_tree": "withTree", "with_screenshot": "withScreenshot",
             "with_uia": "withUia", "with_ocr": "withOcr", "with_detect": "withDetect",
+            "with_layout": "withLayout",
             "with_templates": "withTemplates", "max_nodes": "maxNodes",
             "title_regex": "titleRegex", "class_": "class",
             "screenshot_output": "screenshotOutput", "detect_desc": "detectDesc",
             "detect_classes": "detectClasses",
             "uia_view": "uiaView", "uia_depth": "uiaDepth",
             "uia_max_nodes": "uiaMaxNodes", "uia_timeout_ms": "uiaTimeoutMs",
+            "layout_detect_buttons": "layoutDetectButtons",
+            "layout_detect_panels": "layoutDetectPanels",
+            "layout_detect_inputs": "layoutDetectInputs",
+            "layout_label_proximity_px": "layoutLabelProximityPx",
         }
         args: dict[str, Any] = {}
         for key, value in kwargs.items():
@@ -490,6 +519,7 @@ class InputAPI:
 
     def click(self, x: float | None = None, y: float | None = None, button: str = "left",
               double: bool = False, mods: Any = None, window: Any = None, target: Any = None,
+              element: Any = None, element_id: str | None = None,
               **selector: Any) -> dict[str, Any]:
         args = _selector_args(selector)
         if x is not None:
@@ -506,6 +536,10 @@ class InputAPI:
             args["window"] = window
         if target is not None:
             args["target"] = target
+        if element is not None:
+            args["element"] = element
+        if element_id is not None:
+            args["elementId"] = element_id
         return self._rt.call("input.click", args)
 
     def move(self, x: float, y: float, duration_ms: int | None = None) -> dict[str, Any]:
@@ -781,6 +815,78 @@ class DetectAPI:
     def models(self) -> dict[str, Any]:
         """List known detection models and whether each file is cached locally."""
         return self._rt.call("detect.models", {})
+
+
+class LayoutAPI:
+    """ImgL-style semantic UI layout over RapidOCR (windows, roles, element ids)."""
+
+    def __init__(self, runtime: Runtime):
+        self._rt = runtime
+
+    def analyze(self, image: str | None = None, *, rect: Any = None, origin: Any = None,
+                window: Any = None, monitor: int | None = None,
+                detect_buttons: bool | None = None, detect_panels: bool | None = None,
+                detect_inputs: bool | None = None,
+                label_proximity_px: float | None = None, **kwargs: Any) -> dict[str, Any]:
+        args = _selector_args(kwargs)
+        if image is not None:
+            args["image"] = str(image)
+        if rect is not None:
+            args["rect"] = rect
+        if origin is not None:
+            args["origin"] = origin
+        if window is not None:
+            args["window"] = window
+        if monitor is not None:
+            args["monitor"] = monitor
+        if detect_buttons is not None:
+            args["detectButtons"] = detect_buttons
+        if detect_panels is not None:
+            args["detectPanels"] = detect_panels
+        if detect_inputs is not None:
+            args["detectInputs"] = detect_inputs
+        if label_proximity_px is not None:
+            args["labelProximityPx"] = label_proximity_px
+        return self._rt.call("layout.analyze", args)
+
+    def find(self, text: str | None = None, *, type: Any = None, scene: dict[str, Any] | None = None,
+             image: str | None = None, clickable: bool | None = None,
+             occurrence: int | None = None, regex: bool = False, case_sensitive: bool = False,
+             min_confidence: float | None = None, within: Any = None,
+             max_results: int | None = None, rect: Any = None, origin: Any = None,
+             window: Any = None, monitor: int | None = None, **kwargs: Any) -> dict[str, Any]:
+        args = _selector_args(kwargs)
+        if text is not None:
+            args["text"] = text
+        if type is not None:
+            args["type"] = type
+        if scene is not None:
+            args["scene"] = scene
+        if image is not None:
+            args["image"] = str(image)
+        if clickable is not None:
+            args["clickable"] = clickable
+        if occurrence is not None:
+            args["occurrence"] = occurrence
+        if regex:
+            args["regex"] = True
+        if case_sensitive:
+            args["caseSensitive"] = True
+        if min_confidence is not None:
+            args["minConfidence"] = min_confidence
+        if within is not None:
+            args["within"] = within
+        if max_results is not None:
+            args["maxResults"] = max_results
+        if rect is not None:
+            args["rect"] = rect
+        if origin is not None:
+            args["origin"] = origin
+        if window is not None:
+            args["window"] = window
+        if monitor is not None:
+            args["monitor"] = monitor
+        return self._rt.call("layout.find", args)
 
 
 class TemplateAPI:

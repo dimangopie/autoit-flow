@@ -11,6 +11,7 @@
 #include <WinAPIGdi.au3>
 #include <WinAPIProc.au3>
 #include <WinAPISys.au3>
+#include <Security.au3>
 
 #include "lib/json.au3"
 #include "lib/util.au3"

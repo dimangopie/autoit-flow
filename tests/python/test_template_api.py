@@ -169,6 +169,11 @@ class OCRPreprocessTests(unittest.TestCase):
         self.assertTrue(hit["found"])
         self.assertEqual(hit["total"], 2)
         self.assertEqual((hit["screenX"], hit["screenY"]), (1065.0, 2015.0))
+        self.assertEqual(hit["matches"][0]["text"], "Start Start")
+        self.assertEqual(hit["matches"][0]["bbox"]["x"], 10)
+        self.assertEqual((hit["matches"][1]["screenX"], hit["matches"][1]["screenY"]),
+                         (1065.0, 2015.0))
+        self.assertEqual(hit["matches"][1]["origin"], {"x": 1000.0, "y": 2000.0})
 
     def test_windows_backend_is_removed(self):
         with self.assertRaises(Exception) as cm:

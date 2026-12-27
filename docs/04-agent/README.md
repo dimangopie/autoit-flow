@@ -7,6 +7,7 @@ AutoIt Flow 面向 AI Agent 提供结构化桌面操作能力；本章说明如�
 Skill 随项目一起发行，位于：
 
 - [docs/skills/autoit-flow/SKILL.md](../skills/autoit-flow/SKILL.md)：完整操作手册与编码规范
+- [docs/skills/autoit-flow/README.md](../skills/autoit-flow/README.md)：skill 功能、自动化子项目 README 标准与 skill 打包脚本
 - [docs/skills/autoit-flow/references/function-cookbook.md](../skills/autoit-flow/references/function-cookbook.md)：函数配方与参数传递示例
 - [examples/reusable_functions.py](../../examples/reusable_functions.py)：可直接复制的可复用函数
 - [examples/action_template.py](../../examples/action_template.py)：动作（action = command 组合）函数模板
@@ -35,9 +36,9 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
 ## 3. Agent 工作循环
 
 1. **See**：`af.windows.list(visible_only=True)`、`af.screen.shot()`、`af.ocr.read(...)`、`af.windows.tree(...)`、
-   `af.template.match(...)`、`af.detect.find(...)`（COCO 物体）。
-2. **Decide**：用 OCR/模板/颜色/selector/检测确定目标并取得屏幕坐标；通用 UI 按钮/文本优先 OCR/控件，
-   图标或固定样式元素用模板，物体目标用 `detect`。
+   `af.layout.analyze(...)`、`af.template.match(...)`、`af.detect.find(...)`（COCO 物体）。
+2. **Decide**：用 OCR/语义布局/模板/颜色/selector/检测确定目标并取得屏幕坐标；通用 UI 按钮、输入框和文本
+   优先控件树/OCR/`layout`，图标或固定样式元素用模板，物体目标用 `detect`。
 3. **Act**：`af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)` / `af.input.stroke(...)`。
 4. **Verify**：再次截图或 OCR，确认状态变化。
 5. **Reuse**：任务重复时，把成功步骤写成规范函数（定位函数、动作函数、验证函数），放到
@@ -73,3 +74,10 @@ with Runtime() as af:
 
 更完整的函数与参数传递写法见 [02 API 与观察](<../02-commands/README.md>) 和
 [03 代码与函数复用](<../03-code-reuse/README.md>)。
+
+## 6. 可选热 Runtime（跨脚本复用）
+
+反复运行短脚本时，可在交互式桌面会话启动一次 `python -m autoit_flow.remote_daemon`，脚本用
+`from autoit_flow.remote import connect; af = connect()` 共享同一个 Runtime（已加载模型、轨迹、元素 ID）。
+`remotefunc` 随包安装，守护进程按需启动；回调、生成器与 watch 句柄留在本地 Runtime，详见
+[02 API 与观察](<../02-commands/README.md>) 的“常驻热 Runtime”一节。

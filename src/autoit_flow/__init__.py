@@ -22,4 +22,4 @@ from .runtime import Runtime
 
 __all__ = ["Runtime", "AfError", "__version__", "bundled_skill_dir",
            "bundled_model_path", "bundled_autoit_path"]
-__version__ = "0.7.1"
+__version__ = "0.8.1"

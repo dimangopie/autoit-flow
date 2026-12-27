@@ -41,7 +41,7 @@ with Runtime() as af:
 
 Capture modes: `rect` is absolute virtual-desktop coordinates; `window={"process": ...},
 rect={...}` is relative to the window's visible frame; `monitor=N` is a whole display. The same
-options work with `observe(..., with_screenshot=True)` and live OCR/image/template/detect calls.
+options work with `observe(..., with_screenshot=True)` and live OCR/image/template/detect/layout calls.
 
 ## 3. Region screenshot → YOLO detection → click
 
@@ -67,6 +67,7 @@ with Runtime() as af:
 `classes` 使用 COCO 80 类名称（`af.detect.models()` 可查看标签与模型缓存状态）；省略表示全部类。
 `conf`、`iou`、`maxResults` 可调；首次调用会自动下载 `yolo11n.onnx`（约 10.9 MB）。
 通用 UI 按钮/文本不在 COCO 类中，优先用 OCR、颜色或控件树；这个模型适合画面中的物体目标和自定义绘制目标。
+当 UI 是自绘/Electron 界面、UIA 稀疏且 OCR 文本行难以区分按钮与输入框时，改用下面的语义布局配方。
 
 ## 4. Make them reusable functions
 
@@ -148,7 +149,7 @@ Guidelines for composed code:
 ```python
 def wait_and_click(af, text, window=None, timeout_ms=10000):
     hit = af.watch.wait("ocr", text=text, window=window,
-                        where=lambda r: r["found"], timeout_ms=timeout_ms)
+                        timeout_ms=timeout_ms)
     return af.input.click(hit["value"]["screenX"], hit["value"]["screenY"])
 
 def watch_dialog_closed(af, title, timeout_ms=10000):
@@ -200,6 +201,72 @@ ev = wait_stable(af, "ocr", condition=lambda v: v["found"],
 - This is still observation-driven: do not replace the stability window with a guessed fixed
   `sleep`. There is no built-in `mode="stable"`; this helper is the reusable pattern.
 
+### 1-second pixel / OCR text stability helpers
+
+These are the reference loops for “still changing” thresholds. Use **one** of them—pixels or OCR,
+not both in parallel (two loops mean redundant screenshots/OCR and worse latency).
+`pixelChange > 10%` or `OCR text change > 10%` means the region is still moving; return only after
+`stable_for` consecutive samples are at or below the threshold. Sampling itself is one screenshot per
+second; the sleep is only the sample interval, not a guessed readiness delay.
+
+```python
+import difflib
+import time
+import numpy as np
+from PIL import Image
+
+def wait_region_pixels_settled(af, window, rect, *, timeout_ms=30000,
+                               stable_for=2, max_change=0.10, pixel_delta=20):
+    deadline = time.monotonic() + timeout_ms / 1000
+    previous, stable = None, 0
+    while time.monotonic() < deadline:
+        shot = af.screen.shot(window=window, rect=rect)
+        with Image.open(shot["path"]) as image:
+            current = np.array(image.convert("L"), dtype=np.int16)
+        if previous is not None and current.shape == previous.shape:
+            change = float((np.abs(current - previous) >= pixel_delta).mean())
+            stable = stable + 1 if change <= max_change else 0
+            if stable >= stable_for:
+                return shot, change
+        else:
+            stable = 0
+        previous = current
+        time.sleep(1)
+    raise TimeoutError(f"region did not settle within {timeout_ms} ms")
+
+def wait_region_text_settled(af, window, rect, *, timeout_ms=30000,
+                             stable_for=2, max_change=0.10):
+    deadline = time.monotonic() + timeout_ms / 1000
+    previous, stable = None, 0
+    while time.monotonic() < deadline:
+        shot = af.screen.shot(window=window, rect=rect)
+        current = "".join(af.ocr.read(shot["path"])["text"].split())
+        if previous is not None:
+            change = 1.0 - difflib.SequenceMatcher(None, previous, current).ratio()
+            stable = stable + 1 if change <= max_change else 0
+            if stable >= stable_for:
+                return shot, current, change
+        else:
+            stable = 0
+        previous = current
+        time.sleep(1)
+    raise TimeoutError(f"OCR text did not settle within {timeout_ms} ms")
+```
+
+After the helper returns, locate and click from that same screenshot without another wait:
+
+```python
+shot, text, _ = wait_region_text_settled(
+    af, {"hwnd": win["hwnd"]}, rect={"x": 700, "y": 80, "width": 1800, "height": 1300})
+hit = af.ocr.find("导出数据", image=shot["path"],
+                  origin={"x": shot["x"], "y": shot["y"]})
+if hit["found"]:
+    af.input.click(hit["screenX"], hit["screenY"])
+```
+
+For transient targets use `watch.wait("ocr", text=...)` and click its returned hit immediately;
+under a remote Runtime omit `where`/local lambdas, and keep `watch.iter`/callbacks in a local Runtime.
+
 ## 8. Checklist
 
 - No hidden state; pass values as function arguments.
@@ -215,3 +282,66 @@ ev = wait_stable(af, "ocr", condition=lambda v: v["found"],
 For custom template matching or custom frame-based watches, register your own
 callback (`af.template.register_matcher` / `af.watch.register_observer`) and
 see [opencv-callbacks.md](opencv-callbacks.md) for the full callback contract.
+
+## 10. Semantic layout (ImgL-style) → element → click
+
+When UIA is sparse (Electron/Chrome UIs, games) and raw OCR lines do not tell you which text is a
+button, input or label, let `af.layout` classify the screenshot with OCR + geometry and click by
+element id:
+
+```python
+from autoit_flow import Runtime
+
+with Runtime() as af:
+    shot = af.screen.shot(window={"process": "your-app.exe"})
+    scene = af.layout.analyze(shot["path"], origin={"x": shot["x"], "y": shot["y"]})
+    hit = af.layout.find("保存", type="button", scene=scene)
+    if hit["found"]:
+        af.input.click(element_id=hit["id"])
+    # one capture for OCR + layout, with element ids registered for clicking
+    snap = af.observe(window={"process": "your-app.exe"}, with_ocr=True, with_layout=True)
+    for element in snap["elements"]:
+        if element["type"] == "input":
+            print(element["label"], element["screenX"], element["screenY"])
+```
+
+- `layout.analyze(image=None, ...)` accepts the shared `rect`/`window`/`monitor` capture options;
+  pass `origin` (or use a live capture) so elements carry `screenX/screenY`.
+- Elements are typed candidates from heuristics: `button`, `iconButton`, `input`, `label`, `text`.
+  Check `confidence`, `label` and a fresh screenshot/OCR/UIA before acting; expect some
+  false positives/negatives on custom-drawn or complex UIs.
+- `input.click(element=<element>)` and `input.click(element_id="<id>")` click the element center;
+  the id form only resolves elements registered by `layout.analyze`/`observe(with_layout=True)`
+  in the current Runtime (recent snapshots, bounded registry).
+
+## 11. Hot Runtime across scripts (remotefunc)
+
+When a workflow is split into many short scripts, start one daemon once in the interactive desktop
+session and reuse its loaded models, trace history and element-id registry:
+
+```powershell
+python -m autoit_flow.remote_daemon --port 5555
+```
+
+```python
+from autoit_flow.remote import connect
+
+af = connect()                      # localhost:5555; timeout=120s per call by default
+af.health()                         # lazy connect: fail fast if the daemon is not running
+win = af.wait.for_("window", process="your-app.exe", timeout_ms=30000)
+shot = af.screen.shot(hwnd=win["hwnd"])
+scene = af.layout.analyze(shot["path"], origin={"x": shot["x"], "y": shot["y"]})
+hit = af.layout.find("保存", type="button", scene=scene)
+af.input.click(element_id=hit["id"])
+# another script process can click the same id later; af.close() only detaches
+```
+
+- Same API as a local `Runtime`; `AfError` fields survive the round trip. `remotefunc` is installed
+  with the package; the daemon is opt-in and must run in an interactive session.
+- Calls are JSON-only and serialized on the server. Callbacks, generators and live watch handles
+  cannot cross the boundary (keep them local); `watch.wait` returning a dict is fine.
+- `af.shutdown()` stops the daemon; `af.close()`/`with` does not. Use a local `Runtime` when
+  cross-script reuse is not needed.
+- The example above replaces the old `time.sleep(25)` + `next(... by hwnd ...)` pattern with
+  `wait.for_`/`watch.wait` and semantic selectors; `health()` fails fast when the daemon is absent,
+  and screenshot coordinates need `origin` before clicking.

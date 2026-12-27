@@ -268,10 +268,12 @@ def find_ocr_matches(result: dict[str, Any], pattern: str, *, regex: bool = Fals
             matches.append({
                 "match": normalized[start_idx:end_idx],
                 "index": start_idx,
+                "text": line.get("text", ""),
                 "lineText": line.get("text", ""),
                 "normalizedLine": normalized,
                 "x": x, "y": y,
                 "width": right - x, "height": bottom - y,
+                "bbox": {"x": x, "y": y, "width": right - x, "height": bottom - y},
                 "centerX": (x + right) / 2, "centerY": (y + bottom) / 2,
             })
     filtered = matches[occurrence - 1:] if occurrence > 1 else matches

@@ -32,12 +32,14 @@ with Runtime() as af:
 | `screen` | `af.screen.shot()` / `af.screen.shot(rect={"x": 0, "y": 0, "width": 800, "height": 600})` | 全屏或选区截图 |
 | `input` | `af.input.click(500, 300)` / `af.input.key("ctrl+s")` / `af.input.type("你好")` | 鼠标、键盘、文本、拖拽、连续轨迹 |
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | 需要 L2 白名单放行 |
-| `wait` | `af.wait.for_(window={"process": "notepad.exe"}, timeout_ms=10000)` | 等待窗口/文件/进程状态 |
+| `wait` | `af.wait.for_("window", process="notepad.exe", timeout_ms=10000)` | 等待窗口/文件/进程状态 |
 | `watch` | `af.watch.wait("ocr", text="开始", where=lambda r: r["found"], window=...)` | 监听变化、等待条件、系统事件与后台回调 |
 | `clipboard` | `af.clipboard.set("hello")` / `af.clipboard.get()` | 剪贴板文本 |
 | `ocr` | `af.ocr.read(path, scale="auto")` / `af.ocr.find("开始", image=path)` | OCR 文本读取与定位（支持选区/预处理） |
 | `template` | `af.template.capture(...)` / `af.template.match("按钮", image=path)` | 模板截图、匹配与屏幕坐标映射 |
 | `detect` | `af.detect.find(classes="person")` / `af.detect.models()` | YOLO 目标检测（首次调用自动下载模型） |
+| `layout` | `af.layout.analyze(path)` / `af.layout.find("保存", type="button", scene=scene)` | ImgL 风格语义布局：窗口、按钮/输入框/标签/文本、关联标签与元素 ID |
+| `remote` | `from autoit_flow.remote import connect; af = connect()` | 可选热 Runtime 客户端（需先启动 `python -m autoit_flow.remote_daemon`） |
 | `traces` | `af.traces.recent()` / `af.traces.show("...")` | 查看执行历史 |
 | `config` | `af.config.get()` / `af.config.set({"defaultTimeoutMs": 5000})` | 查看/修改配置与权限 |
 
@@ -90,6 +92,8 @@ with Runtime() as af:
   `grayscale`、`contrast`、`sharpen`、`threshold` 可选。返回的 `lines[]`/`boxes[]` 坐标始终映射回原图。
 - `ocr.read` 返回 `lines[]`、`boxes[]`、`text`、`backend`、`preprocess`；`preprocess` 记录实际使用的
   裁剪区域、缩放比例与预处理开关。
+- `ocr.find` 返回的 `matches[]` 每项包含 `text`（匹配所在整行）、`lineText`、`match`（命中的
+  子串）、`bbox`；传入/继承 `origin` 时还带 `screenX/screenY/screenBbox`。顶层最佳命中字段不变。
 - 艺术字体、游戏滤镜、图标场景 OCR 可能识别不出文字，此时改用模板、颜色、视觉或检测模型。
 
 ### 3.3 模板匹配
@@ -153,6 +157,10 @@ with Runtime() as af:
   `config.observe.uia` 中设置（`enabled`、`view`、`maxDepth`、`maxNodes`、`timeoutMs`）。
 - 该实现是跨进程只读查询，不包含缓存请求优化，也不提供 UIA 动作（点击/设值仍用
   `input.*` 或 `control.*`）。
+- Chromium/Electron 窗口（`Chrome_WidgetWin*`）的 UIA 往往只有少量节点，也可能卡住；先用
+  `depth=2`/较小 `timeoutMs` 做浅层探测，`timedOut=True` 时改用截图 + OCR/layout。对这类窗口，
+  执行器等待超时被限制在 8 秒；超时会返回 `root=None`、`timedOut=True` 的空结果和 `hint`，不再让
+  脚本因 `TIMEOUT` 中断（其他窗口类型仍保留原来的超时异常）。
 
 ### 3.5 YOLO 目标检测
 
@@ -191,7 +199,7 @@ with Runtime() as af:
 ### 3.6 选区截图与参数传递
 
 三种采集方式使用同一套参数规则，`screen.shot`、`observe(with_screenshot=True)`，以及不传 `image`
-而实时采集的 `ocr.*`、`image.*`、`template.capture/match`、`detect.find`、`watch.*` 都复用这套逻辑：
+而实时采集的 `ocr.*`、`image.*`、`template.capture/match`、`detect.find`、`layout.analyze/find`、`watch.*` 都复用这套逻辑：
 
 ```python
 with Runtime() as af:
@@ -392,9 +400,112 @@ def wait_stable(af, kind, condition=None, stable_ms=500, timeout_ms=5000, **opti
 使用时把 `condition` 设为目标谓词（如 `lambda v: v["found"]`），并在调用 `wait_stable` 后再次用新
 截图验证操作结果。
 
+SKILL.md 的“稳态监听”和 `references/function-cookbook.md` 还给出了 1 秒循环的像素变化率
+或 OCR 文本变化率参考示例（两者都默认 >10% 视为仍在变化；按目标二选一，不要同时跑两个循环），
+以及命中后立即点击的写法。
+
+### 3.10 语义布局（ImgL 风格，`af.layout`）
+
+在 RapidOCR 之上复用几何启发式，把截图还原成 ImgL（Image to Layout）风格的语义布局：窗口/面板、
+带类型的元素（`button`/`iconButton`/`input`/`label`/`text`）、元素 ID 和屏幕坐标。复用现有
+RapidOCR 与 Pillow/numpy，不新增依赖，也不需要 Tesseract、OpenCV 或独立的视觉模型。
+
+```python
+with Runtime() as af:
+    shot = af.screen.shot(window={"process": "octopus.exe"})
+    scene = af.layout.analyze(shot["path"], origin={"x": shot["x"], "y": shot["y"]})
+    hit = af.layout.find("编辑任务", type="button", scene=scene)
+    if hit["found"]:
+        af.input.click(element_id=hit["id"])   # 或 af.input.click(element=hit)
+
+    # 一次截图同时取得 OCR 与语义元素，元素 ID 已登记，可直接按 ID 点击
+    snap = af.observe(window={"process": "octopus.exe"},
+                      with_ocr=True, with_layout=True)
+    button = next(e for e in snap["elements"] if e["type"] == "button")
+    af.input.click(element_id=button["id"])
+```
+
+- `layout.analyze(image=None, *, rect=None, window=None, monitor=None, origin=None,
+  detect_buttons=True, detect_panels=True, detect_inputs=True, label_proximity_px=40)`：
+  `image` 传截图路径；不传时按统一采集规则（`rect`/`window`/`monitor`）实时截图，并自动用截图位置作为
+  `origin`。返回 `{id, image, width, height, origin?, windows[], elements[], ocrBoxes[], metadata}`。
+  `windows[]` 含 `id`、`bbox`、`title`、`role`、`source` 和 `elementIds`；`elements[]` 是平铺的元素列表。
+  每个元素含 `id`、`type`、`text`、`bbox`（图像坐标）、`imageX/imageY`、`clickable`、`confidence`、
+  `windowId`、`source`，`input` 另带关联 `label`；传 `origin` 时附 `screenX/screenY/screenBbox`，且
+  `x/y` 等于屏幕坐标（否则等于图像坐标）。元素 ID 形如 `<traceId 前 8 位>:<type>-<序号>`
+  （如 `3f2a9c1b:button-2`），同一场景内唯一。
+- `layout.find(text=None, *, type=None, scene=None, image=None, clickable=None, occurrence=1,
+  regex=False, case_sensitive=False, min_confidence=None, within=None, max_results=None, ...)`：
+  按文本、角色（`type` 可传单个名字或列表）、可点击性、置信度、区域过滤；`scene=` 复用已有分析结果，
+  否则重新分析（可传 `image` 或采集参数）。返回 `{found, occurrence, total, matches[], ...}`，
+  命中时顶层还带最佳元素的 `id/type/text/label/bbox/imageX/imageY/(screenX/screenY/x/y)/confidence`。
+  文本匹配默认忽略空白与大小写；`within` 是图像坐标区域。
+- 角色判定是启发式：矩形边框 + 均匀填充 + 文本内边距归为 `input`/`button`，高对比色块归为
+  `iconButton`/`button`，其余 OCR 行按长度与冒号归为 `label`/`text`；没有 OCR 文本的矩形可能被归为
+  `input`。误报/漏报都可能出现，请把结果当作候选定位，用新截图、OCR、UIA 或模板复核后再操作。
+  窗口/面板来自粗粒度颜色聚类；没有清晰分区时回落为整张截图窗口（必要时可传 `detect_panels=False`
+  关闭面板探测）。
+- `observe(with_layout=True)` 把同一场景写入快照的 `layout` 字段，并把元素列表写入 `elements`；
+  `observe(with_ocr=True)` 把 `ocr.read` 的结果写入 `ocr` 字段；两者共用同一次截图。
+  这类快照带 `snapshotId`（trace id）。`input.click(element_id=<id>)` 从最近登记的元素中解析并点击
+  其屏幕中心；`input.click(element=<元素 dict>)` 直接接受 `layout.find` 或 `elements[]` 的返回项。
+  元素没有 `screenX/screenY`（分析时未传 `origin` 且不是实时采集）会抛 `USAGE_ERROR`，未知 ID 抛
+  `TARGET_NOT_FOUND`。元素登记保留最近约 2000 项，等价于最近的若干次场景。
+- 性能：全屏截图耗时主要来自 RapidOCR；几何分析只增加数秒（大图可用 `rect`/`window` 缩小区域）。
+
+### 3.11 常驻热 Runtime（可选，remotefunc）
+
+多次运行短脚本时，每次新进程都会重新加载 OCR/YOLO 模型并丢失元素 ID 注册表。可选的热 Runtime 在
+交互式桌面会话里启动一次守护进程，持有单个 `Runtime`；其他脚本通过 `autoit_flow.remote.connect()`
+调用同一个 Runtime。`remotefunc>=0.1.0,<0.2` 已作为运行时依赖随包安装；热 Runtime 本身按需启动，
+默认仍使用本地 `Runtime`。
+
+```powershell
+# 终端 1：在交互式桌面会话中启动（保持运行）
+python -m autoit_flow.remote_daemon --port 5555
+```
+
+```python
+# 终端 2 / 任意脚本进程
+from autoit_flow.remote import connect
+
+af = connect()                      # 默认 localhost:5555，单次调用超时 120s
+print(af.health())                  # status / runtimeVersion / dataDir / pid / port / startedAt
+shot = af.screen.shot()
+hit = af.ocr.find("保存", image=shot["path"], origin={"x": shot["x"], "y": shot["y"]})
+af.input.click(hit["screenX"], hit["screenY"])
+af.shutdown()                       # 停止守护进程；af.close() 只断开本客户端
+```
+
+- 入口：`python -m autoit_flow.remote_daemon [--port N] [--data-dir PATH] [--autoit PATH]`；`--data-dir`
+  缺省遵循 `AF_HOME`/`%APPDATA%\autoit-flow`。必须在能访问桌面的**交互式 Windows 会话**中启动（不能作为
+  无桌面服务运行），否则截图/输入/UIA 不可用。端口默认 5555，可用 `--port` 或环境变量 `AF_REMOTE_PORT`
+  修改；客户端还读取 `AF_REMOTE_HOST`、`AF_REMOTE_TIMEOUT`。
+- 客户端：`connect(host=None, port=None, timeout=None)` 返回 `RemoteRuntime`，命名空间与本地 `Runtime`
+  相同（`af.screen.*`、`af.ocr.*`、`af.layout.*`、`af.detect.*`、`af.input.*` 等），另有 `observe`、
+  `doctor`、`ping`、`call`、`action_names`、`skill_dir`、`last_trace_id`、`health()`、`shutdown()`。
+  `close()` 与 `with` 退出只断开客户端，不会停止共享 Runtime。
+- 服务端执行真实 `Runtime` API 方法，因此参数兼容性、`AfError` 的 `code/message/hint/details`、屏幕坐标和
+  元素 ID 注册表与本地一致；`input.click(element_id=...)` 可以在另一个脚本里点击前面
+  `observe(with_layout=True)`/`layout.analyze()` 登记的元素。服务端对调用加锁串行执行，避免多个脚本同时
+  操纵鼠标/键盘；长调用（例如 `watch.wait`）会阻塞其他客户端直到结束。
+- 超时：`timeout` 是单次 RPC 超时（默认 120 秒，可用 `connect(timeout=...)` 或 `AF_REMOTE_TIMEOUT`
+  调整）；超时只中断客户端等待，服务端调用可能仍在继续并继续占用串行锁。全屏 OCR/layout 较慢，建议传
+  `rect`/`window` 缩小区域。
+- 传输只支持 JSON 可序列化的参数与返回值：`watch.iter`/`watch.start`/`watch.system` 返回生成器或句柄，
+  `template.register_matcher`、`watch.register_observer`、`callbacks.*` 等接收回调的接口不能跨进程使用，
+  会得到明确的 `REMOTE_UNSUPPORTED`/`USAGE_ERROR`；回调、生成器与句柄仍留在本地 Runtime。`watch.wait`
+  这类返回 dict 的阻塞调用可用（注意超时）。
+- 依赖与安全：`remotefunc`（MIT，纯 Python）随包安装，离线 wheel 也已内置；若环境被裁剪掉该依赖，
+  服务端会报 `DEPENDENCY_ERROR` 并提示安装。`remotefunc` 服务器只监听 loopback，但协议支持 pickle
+  回退且没有认证——只在本机可信环境使用，不要把端口暴露到不受信任的网络。
+- 完整性：`input.click/move/key/type` 会预检目标窗口与 Runtime 的完整性，目标更高时抛
+  `UIPI_BLOCKED`；普通应用需要由正常（Medium 或更高）的交互式桌面会话启动守护进程。被沙箱或
+  启动器强制降为 Low 的 shell 不能驱动 Medium 窗口，也不能靠在该 shell 里启动 daemon 解决。
+
 ## 4. 观察优先，坐标兜底
 
-不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、颜色、模板匹配、YOLO 检测）
+不要凭目测或上一轮截图硬编码坐标。先让观察原语（窗口/控件、OCR、语义布局、颜色、模板匹配、YOLO 检测）
 在运行时给出 `screenX/screenY`，再传给点击/拖拽。这样窗口移动、分辨率或 DPI 变化时函数仍然可用；
 只有确实无法被观察识别的目标（例如唯一的自绘游戏按钮）才使用坐标兜底，并把坐标限制在最小的辅助函数中。
 完整规范见 [Agent skill](../skills/autoit-flow/SKILL.md)。

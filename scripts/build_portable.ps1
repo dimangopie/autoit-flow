@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.7.1",
+    [string]$Version = "0.8.1",
     [string]$PythonVersion = "3.10.11",
     [string]$Python = "python",
     [string]$AutoItPath = "C:\Program Files (x86)\AutoIt3\AutoIt3.exe",
@@ -8,12 +8,23 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+function Remove-Tree([string]$Path) {
+    if ([System.IO.Directory]::Exists($Path)) {
+        # The staged site-packages tree contains paths longer than 260 chars.
+        $full = "\\?\" + [System.IO.Path]::GetFullPath($Path)
+        & cmd /c "rmdir /s /q `"$full`""
+        if ($LASTEXITCODE -ne 0) { throw "Failed to remove $Path" }
+    }
+}
+
 $work = Join-Path $root "artifacts\tmp\portable-build"
 $stageName = "autoit-flow-portable-$Version"
 $stage = Join-Path $work $stageName
 $releaseDir = Join-Path $root "release"
 $zipPath = Join-Path $releaseDir "$stageName-win64.zip"
 $wheel = Join-Path $root "dist\autoit_flow-$Version-py3-none-win_amd64.whl"
+$offlineWheel = Join-Path $root "dist\autoit_flow-$Version+offline-cp310-cp310-win_amd64.whl"
 $pythonZip = Join-Path $work "python-$PythonVersion-embed-amd64.zip"
 
 if (-not (Test-Path $AutoItPath)) { throw "AutoIt3.exe not found: $AutoItPath" }
@@ -39,7 +50,7 @@ if (-not (Test-Path $pythonZip)) {
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $pythonZip
 }
 
-if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+Remove-Tree $stage
 $pyDir = Join-Path $stage "python"
 New-Item -ItemType Directory -Force $pyDir | Out-Null
 Expand-Archive -Force $pythonZip $pyDir
@@ -47,7 +58,12 @@ Expand-Archive -Force $pythonZip $pyDir
 # Install the project wheel and its runtime dependencies into the embedded Python.
 $site = Join-Path $pyDir "Lib\site-packages"
 New-Item -ItemType Directory -Force $site | Out-Null
-& $Python -m pip install --target $site --only-binary=:all: --disable-pip-version-check $wheel
+if ((Test-Path $offlineWheel) -and ($PythonVersion -like "3.10.*")) {
+    # The offline wheel already vendors every runtime dependency (including remotefunc).
+    & $Python -m pip install --target $site --no-index --no-deps --no-cache-dir --disable-pip-version-check $offlineWheel
+} else {
+    & $Python -m pip install --target $site --only-binary=:all: --disable-pip-version-check $wheel
+}
 if ($LASTEXITCODE -ne 0) { throw "dependency install into portable Python failed" }
 
 # Enable site-packages and automatic sitecustomize loading in the embeddable Python.

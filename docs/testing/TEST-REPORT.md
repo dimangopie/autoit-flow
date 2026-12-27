@@ -192,6 +192,76 @@ Sleep 开销，脚本中对这部分留有独立容差。
   截图 2560x1600、RapidOCR 识别 87 行、YOLO 检测 2 个目标；标准 wheel 含 199 个文件，
   内置 skill（约 14 KB / 237 行）、YOLO 模型与 UIA 模块。旧版 0.7.0 制品保留不覆盖。
 
+## 12. 语义布局、热 Runtime 与 0.8.0 发布（2026-12-26）
+
+- 新增 ImgL 风格语义布局：`af.layout.analyze/find` 复用现有 RapidOCR + Pillow/numpy 几何启发式，
+  输出窗口/面板、`button`/`iconButton`/`input`/`label`/`text` 元素、关联 label、元素 ID 与屏幕坐标；
+  `observe(with_ocr=True, with_layout=True)` 一次截图同时得到 OCR 与元素，`input.click(element_id=...)`
+  可按登记的元素 ID 点击。真实全屏截图（2560x1528）分析约 17–27 秒（主要耗时在 OCR）。新增
+  `tests/python/test_layout_api.py` 7 项，覆盖角色/标签/ID/坐标/查找/observe/点击。
+- 新增热 Runtime：`python -m autoit_flow.remote_daemon` 用 remotefunc 0.1.0 的 `@shared` + HTTP
+  暴露单个 Runtime，`autoit_flow.remote.connect()` 供其他脚本复用（模型缓存、轨迹、元素 ID
+  注册表）；客户端使用同协议的 JSON 调用并采用 120 秒可配超时，服务端串行执行并保留
+  `AfError` 字段。限制：回调/生成器/watch 句柄不可跨进程，loopback 无认证，守护进程须运行在
+  交互式桌面会话。新增 `tests/python/test_remote_api.py` 11 项（含真实守护进程端到端）。
+- 重写 `docs/skills/autoit-flow/SKILL.md`（212 行 / 16.5 KB）：显式列出 Observation-model priority
+  与 Locator priority，补充 layout、元素 ID 点击、watch 无 layout kind、热 Runtime 及限制；
+  README、02/04 文档、function-cookbook、CONTRACTS 同步。`remotefunc` 纳入常规依赖，离线 wheel
+  内置；`build_portable.ps1` 优先用离线 wheel 安装便携依赖，避免构建时联网下载。
+- 自动化：79 项（新增 layout 7、remote 11）；除 3 项既有 UIA 执行器超时/快照失败外，其余通过（76 项）。
+- 发布制品（0.8.0）：`dist/` 与 `release/` 下标准 wheel（10.6 MB）、离线 wheel（112.5 MB，
+  含 vendored `remotefunc==0.1.0`）、便携包 `autoit-flow-portable-0.8.0-win64.zip`（157.5 MB）。
+  便携包自检：版本 0.8.0、`doctor().healthy=True`、截图 2560x1600，OCR 与 YOLO 均正常返回；
+  另用便携包内嵌 Python 启动热 Runtime，并从另一进程完成 health/ping/layout/OCR/shutdown。
+  旧版 0.7.x 制品保留不覆盖。
+
+## 13. Skill 示例强化与 0.8.1 发布（2026-12-26）
+
+- 反馈：热 Runtime 示例没有演示健康检查与状态等待，Agent 实际脚本采用了 `time.sleep(25)`、固定
+  `hwnd` 与裸 `next(...)`；并要求用示例引导而不是强制清单。
+- 更新 `SKILL.md` 与 `function-cookbook.md`：用正反对照示例展示 `af.health()`、`wait.for_`/
+  `watch.wait`、截止轮询与语义选择器，说明 `connect()` 惰性、`close()` 只断开客户端、截图坐标需带
+  `origin`；整体改为示例引导，不列强制清单。
+- 发布制品（0.8.1）：重新构建标准 wheel（10.6 MB）、离线 wheel（112.5 MB，含 vendored
+  `remotefunc==0.1.0`）与便携包 `autoit-flow-portable-0.8.1-win64.zip`（157.5 MB），包内 skill
+  与仓库一致。便携包与离线 wheel 自检通过（版本 0.8.1、`doctor().healthy=True`、OCR/YOLO 正常）。
+  0.8.0 制品保留不覆盖。
+
+## 14. Skill A/B 实机测试与反馈修复（0.8.1 后续，2026-12-26）
+
+- 统一任务：八爪鱼采集器免费版采集微博热搜（新建任务 → 本地采集 → 导出 → 删除任务）。A 使用
+  0.8.0 wheel 内置 skill，B 使用当前 skill；两侧使用同一 0.8.0 库、同一份由评测方检索的参考教程。
+  两个 agent 均成功采集 51 行并删除各自的任务；A 首次因 DSH 子进程为 Low 完整性被 Windows UIPI
+  拦截，改由 Medium 完整性热 Runtime daemon 驱动后完成。完整对比报告和材料在 gitignored 的
+  `artifacts/tmp/skill-eval/`。
+- 根据两个 agent 的反馈修复：
+  - `ocr.find().matches[]` 统一补充 `text`（整行）、`lineText`、`match`、`bbox` 和可得的
+    `screenX/screenY/screenBbox`；
+  - `window.info/list` 增加 `rect`，并明确低完整性下 `process` 为空时使用 title/class/pid/hwnd；
+  - `input.click/move/key/type` 在 AutoIt 执行前比较 Runtime 与目标窗口的完整性，目标更高时抛
+    `UIPI_BLOCKED`（新增错误码），提示从正常交互式桌面会话启动热 Runtime；
+  - 对 Chromium/Electron 窗口的 `uia.query` 执行器等待上限收紧到 8 秒，执行器超时返回带
+    `timedOut` 的空结果而不是中断脚本；
+  - skill 增补：不熟悉的软件先查教程；1 秒循环稳态监听（像素变化率或 OCR 文本变化率 10%，二选一）、
+    命中即点击、Chromium UIA、原生 #32770 对话框、完整性和远程方法签名等示例。
+- 自动化：`PYTHONPATH=src python -m unittest discover -s tests\python -p "test_*.py" -v`：
+  **81 tests，OK（skipped=4）**。新增 `tests/python/test_robustness.py` 2 项，补充 OCR match
+  字段断言。未重新打包，`dist/`/`release/` 中的 0.8.1 制品仍包含本次修改前的 skill。
+
+## 15. 自动化子项目 README 标准与 skill 打包（2026-12-27）
+
+- 将 SKILL.md 中自动化子项目的目录结构块改为 tree 风格，加入 `README.md` 与
+  `release/skill-<name>-<version>.zip`（后者为生成物）。
+- 新增 skill 自述 [README.md](../skills/autoit-flow/README.md)，其中定义自动化子项目
+  README 标准：YAML front matter 必填 `name`（DSH kebab-case）、`version`、`description`、
+  `entry`；固定章节 `功能`、`环境与依赖`、`脚本清单`、`使用示例`、`输入输出`、`安全与权限`、
+  `限制`，并要求 `version` 存在。
+- 新增 `docs/skills/autoit-flow/scripts/validate_skill.py`：检查 `automation/`、`scripts/`、
+  `templates/`、`docs/apps/`、`docs/scripts/`、`tests/`、README 格式和入口脚本。
+  新增 `build_skill.py`：校验后生成 `<project>/release/skill-<name>-<version>.zip`；压缩包根目录为
+  自动生成的 SKILL.md、README.md、automation/、scripts/、templates/、docs/，排除 tests/ 与 release/。
+- 自动化：**91 tests，OK（skipped=4）**；新增 `tests/python/test_skill_packaging.py` 10 项。
+
 ## 结论与观察
 
 - 截图 → OCR/颜色定位 → 返回屏幕坐标 → 参数传给点击函数 → 再验证的操作链路在网页与 Slay the Spire 2 上闭环成功；

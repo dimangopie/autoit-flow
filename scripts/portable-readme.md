@@ -43,11 +43,14 @@
 - 检测：默认 YOLO11n，模型已预置；其他模型首次调用时按需下载到 `data\models`。
 - UIA：通过 AutoIt COM 直接调用 IUIAutomation，无需额外安装。
 - 屏幕/窗口/键鼠/进程/窗口查询/模板匹配：随包即用。
+- 语义布局：`af.layout.analyze/find`（基于 RapidOCR + 几何启发式，无需额外模型）。
+- 热 Runtime：`run.cmd -m autoit_flow.remote_daemon` 启动一次，其他脚本用
+  `from autoit_flow.remote import connect` 共享同一个 Runtime。
 
 ## 权限
 
-`process.start` 等 L2 动作需要在配置中放行（见 `docs\02-api\README.md` 的权限章节；
-`runtime.config.set` / `Runtime.config.set`）。
+`process.start` 等 L2 动作需要在配置中放行（见 `docs\skills\autoit-flow\SKILL.md` 的 Safety 章节与
+`docs\reference\CONTRACTS.md` 的权限章节；用 `af.config.allow_l2(...)` 配置）。
 
 ## 故障排查
 

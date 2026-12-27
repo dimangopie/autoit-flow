@@ -35,6 +35,7 @@ RUNTIME_DEPENDENCIES = [
     "numpy>=1.24",
     "onnxruntime>=1.17",
     "rapidocr-onnxruntime",
+    "remotefunc>=0.1.0,<0.2",
 ]
 YOLO_MODEL = "yolo11n"
 YOLO_SHA256 = "634279b40c07c6391472c51ad45b81ebc48706a9a1fe72dd3396322acd0c053b"
