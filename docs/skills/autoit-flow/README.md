@@ -19,6 +19,8 @@ automation subproject as a distributable skill.
 
 - Running the examples in this skill requires `autoit-flow` (Python 3.10+) and the AutoIt/OCR/vision
   components it depends on.
+- Optional: an interactive REPL such as IPython can be used during exploration; it is not required
+  by the library, examples, validation, or packaging.
 - The validation and build scripts `scripts/validate_skill.py` and `scripts/build_skill.py` use only
   the Python standard library and need no extra dependencies.
 

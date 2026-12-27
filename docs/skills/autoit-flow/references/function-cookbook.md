@@ -135,7 +135,9 @@ Guidelines for composed code:
 
 ## 6. From exploration to tested code
 
-1. Explore interactively with a small Python script and print JSON after each step.
+1. Explore interactively: use an IPython session or a small Python script in the interactive desktop
+   session, keep one `Runtime` alive, and print or inspect JSON after each step. IPython is optional;
+   if an Agent cannot keep a REPL open, use small scripts or the optional hot Runtime.
 2. Inspect `af.screen.shot()["path"]`, `af.traces.show(af.last_trace_id)`, `af.ocr.read(...)`,
    `af.image.sample(...)`, `af.detect.find(...)`; identify targets with OCR/color/selector/detection.
 3. Extract repeated patterns into typed functions under `autoit-flow/automation/`; keep templates

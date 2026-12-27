@@ -274,6 +274,24 @@ selection → Select all similar groups” list-selection path and a login/cooki
 hand, exploration reduces to checking a few concrete states. Record useful links/steps in
 `docs/apps/` for the next run.
 
+For live discovery, keep one `Runtime` alive across probes. If IPython is available, launch it in the
+interactive desktop session and inspect results after each small snippet; this avoids reloading the
+OCR/YOLO models for every step and preserves objects for follow-up questions. IPython is optional:
+when an Agent cannot keep a REPL open, use small Python scripts or the optional hot Runtime instead.
+Close the Runtime when finished, and move successful probes into reusable scripts/functions rather
+than leaving exploration only in a REPL.
+
+```python
+# in ipython, from the same interactive Windows desktop session
+from autoit_flow import Runtime
+
+af = Runtime()
+shot = af.screen.shot()
+print(af.ocr.read(shot["path"])["text"][:200])
+# ... probe, inspect, repeat; close when done ...
+af.close()
+```
+
 For an unfamiliar app/screen/dialog/state, do not jump from one screenshot to a coordinate:
 
 1. **Sample before acting:** capture the baseline, trigger safe state changes (hover/focus/select) and
