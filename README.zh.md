@@ -2,34 +2,28 @@
 
 [English](README.md) | 简体中文
 
-AutoIt Flow 是一个 Python 库，为 Agent 提供 Windows 桌面上的**结构化观察与显式操作**能力。它面向 Agent 的使用者或配置者：你确定任务与边界，Agent 获得可靠观察并操作 Windows 应用的方式。
+AutoIt Flow 是一个 Python 库，为 Agent 提供 Windows 桌面上的**结构化观察与显式操作**能力。它面向 Agent 的使用者或配置者：你确定任务与边界，Agent 获得可靠观察并操作 Windows 应用的方式。库不会自行决定动作，它本身也不是 Agent 或 LLM。
 
 **术语说明：** **AI** 指更广的领域；**LLM** 指语言模型；**Agent** 指能够观察、决策并使用工具的系统。AutoIt Flow 是供 Agent 使用的库，本身不是 Agent，也不是 LLM。
 
 ## 部署与使用
 
-- **离线包，方便部署。** 发布物提供便携包（`autoit-flow-portable-<version>-win64.zip`）和离线 wheel。便携包内含嵌入式 Python 运行时、全部依赖、AutoIt、YOLO 模型与 Agent skill；在 Windows 10/11 x64 上解压即可使用，无需联网，也无需单独安装 Python 或 AutoIt。若已有 Python 3.10 x64 环境，离线 wheel 可以在无网络环境安装相同的运行时。普通开发可使用标准 wheel 与源码。
-- **随包提供 Agent skill。** `autoit-flow` Agent skill 是给 Agent 的实用操作手册：说明如何先观察、每次动作后验证、编写可复用函数，以及遵守权限边界。可将 skill 交给支持 skill 目录的 Agent，或让它阅读随包提供的 `SKILL.md`。skill 只是指导，不是安全边界或权限授权。
-- **本地、显式控制。** 操作通过本地 Python API 完成；库不会替 Agent 做决定，也不包含 LLM。可选的热 Runtime 默认不启动，并且只监听回环地址。
+- **离线包，方便部署。** 发布物提供便携包（`autoit-flow-portable-<version>-win64.zip`）和离线 wheel。需要完全自包含的文件夹时使用便携包；已有 Python 3.10 x64 时使用离线 wheel。两者都不需要联网。
+- **随包提供 Agent skill。** `autoit-flow` Agent skill 是给 Agent 的实用操作手册：说明如何先观察、每次动作后验证、编写可复用函数，以及遵守权限边界。可将 skill 交给支持 skill 目录的 Agent，或让它阅读随包提供的 `SKILL.md`。skill 是文档，本身不会安装或运行任何东西。
 
-## 安全与边界
+## 环境与占用
 
-让 Agent 直接操作电脑时，常见的担心是它在无人监督时点错控件、把内容输入到错误的窗口，或启动了不该启动的程序。AutoIt Flow 并不能消除这些风险。它通过显式 API、轨迹记录和权限闸门，让桌面自动化可以被限定范围和审查。
+| 方式 | 环境要求 | 对系统的影响 |
+| --- | --- | --- |
+| 便携包 | Windows 10/11 x64；不需要 Python，也不需要联网 | 程序文件与运行时数据都留在解压后的文件夹中；删除该文件夹即可移除它们。 |
+| 离线 wheel | Windows 10/11 x64；Python 3.10 x64 | 把 `autoit_flow` 安装到所选的 Python 环境；依赖已经内置在该包内。不需要联网。 |
+| 标准 wheel | Windows 10/11 x64；Python 3.10–3.12 | 把 `autoit_flow` 及其单独安装的依赖加入所选的 Python 环境。 |
 
-有帮助的机制：
-
-- 只有你的脚本或 Agent 调用时，AutoIt Flow 才会执行操作；它不是自主控制器。
-- 每个动作都会写入轨迹，便于回看 Agent 做了什么。
-- `process.start` 与 `process.kill` 属于 L2 操作，必须由人预先配置 allowlist，否则以 `NEEDS_APPROVAL` 失败。
-- Agent skill 会提醒 Agent 请求批准并验证动作，但它本身不授予权限。
-- 可选的热 Runtime 需要显式启动，只监听回环地址；不要把端口暴露到网络。
-
-它不能做什么：
-
-- 键盘和鼠标操作是真实的 Windows 输入，会影响当前获得焦点的窗口；本库不是桌面沙箱。
-- 它无法撤销其他应用中的更改，也不能替代 Windows 权限、备份或系统策略。
-
-更稳妥的做法：把有风险或无人值守的任务放在独立的 Windows 账户、虚拟机或快照中；只授予任务所需的访问权限；前期有人监督地试运行；在处理重要数据前查看轨迹；只安装来自可信来源的 skill。
+- **没有系统级安装项。** 不写入注册表，不安装 Windows 服务，不添加启动项，也不修改 PATH。AutoIt、VC++ 运行库 DLL 和 YOLO11n 模型已经随包提供，无需另行安装。
+- **运行时数据。** wheel 默认使用 `%APPDATA%\autoit-flow\`（可用 `AF_HOME` 覆盖），其中包含 `config.json`、`traces/`、`templates/`、`models/`、`screenshots/`、`logs/` 和 `tmp/`。便携包默认使用其文件夹内的 `data\`。截图、轨迹和日志会在这里累积。
+- **进程与内存。** AutoIt 子进程在每次调用结束后退出；除非你主动启动可选的热 Runtime，否则不会有 AutoIt Flow 进程常驻。OCR 与 YOLO 模型在使用时加载到内存；热 Runtime 会一直保留模型直到停止，并且只监听回环地址。
+- **网络。** 便携包和离线 wheel 不需要联网。标准 wheel 通过 pip 安装；随包的 YOLO11n 模型无需下载。
+- **清理。** 使用便携包时，如启动过热 Runtime 请先停止它，然后删除解压后的文件夹。使用 wheel 时，运行 `pip uninstall autoit-flow`；离线 wheel 会连同内置依赖一起移除，标准 wheel 则会在环境中留下单独安装的依赖。删除运行时数据目录即可移除数据。
 
 ## 文档
 
