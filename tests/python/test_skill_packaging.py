@@ -31,29 +31,29 @@ entry: scripts/main.py
 ---
 # Demo Automation
 
-## 功能
+## Features
 Collects demo data from a test application.
 
-## 环境与依赖
+## Environment and Dependencies
 - Python 3.10+
 - autoit-flow
 
-## 脚本清单
+## Script List
 - `scripts/main.py` — run the demo task.
 - `automation/helper.py` — shared helper.
 
-## 使用示例
+## Usage Example
 ```powershell
 python scripts/main.py
 ```
 
-## 输入输出
+## Input and Output
 Input: a window handle. Output: `result.json`.
 
-## 安全与权限
+## Safety and Permissions
 Read-only observation; no elevated actions.
 
-## 限制
+## Limitations
 Demo project only.
 """
 
@@ -88,7 +88,7 @@ class SkillPackagingTests(unittest.TestCase):
         self.assertEqual(result.version, "1.2.3")
         self.assertEqual(result.entry, "scripts/main.py")
         self.assertEqual(result.warnings, [])
-        self.assertIn("## 功能", result.body)
+        self.assertIn("## Features", result.body)
 
     def test_missing_version_fails(self):
         self._write_readme(README_TEMPLATE.replace("version: 1.2.3\n", ""))
@@ -98,17 +98,17 @@ class SkillPackagingTests(unittest.TestCase):
 
     def test_missing_required_section_fails(self):
         self._write_readme(README_TEMPLATE.replace(
-            "\n## 限制\nDemo project only.\n", "\n"))
+            "\n## Limitations\nDemo project only.\n", "\n"))
         result = validate_skill.validate_project(self.project)
         self.assertFalse(result.ok)
-        self.assertTrue(any("限制" in error for error in result.errors), result.errors)
+        self.assertTrue(any("Limitations" in error for error in result.errors), result.errors)
 
     def test_required_sections_must_be_in_order(self):
         swapped = README_TEMPLATE.replace(
-            "## 功能\nCollects demo data from a test application.\n\n"
-            "## 环境与依赖\n- Python 3.10+\n- autoit-flow\n",
-            "## 环境与依赖\n- Python 3.10+\n- autoit-flow\n\n"
-            "## 功能\nCollects demo data from a test application.\n",
+            "## Features\nCollects demo data from a test application.\n\n"
+            "## Environment and Dependencies\n- Python 3.10+\n- autoit-flow\n",
+            "## Environment and Dependencies\n- Python 3.10+\n- autoit-flow\n\n"
+            "## Features\nCollects demo data from a test application.\n",
         )
         self._write_readme(swapped)
         result = validate_skill.validate_project(self.project)
@@ -163,8 +163,8 @@ class SkillPackagingTests(unittest.TestCase):
             fields, skill_body = validate_skill.parse_front_matter(skill_md)
             self.assertEqual(fields["name"], "demo-automation")
             self.assertEqual(fields["description"], "Demo automation for packaging tests")
-            self.assertIn("## 功能", skill_body)
-            self.assertIn("## 限制", skill_body)
+            self.assertIn("## Features", skill_body)
+            self.assertIn("## Limitations", skill_body)
 
     def test_build_rejects_invalid_project(self):
         self._write_readme(README_TEMPLATE.replace("version: 1.2.3\n", ""))

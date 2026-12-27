@@ -1,73 +1,72 @@
-# 03 代码与函数复用
+# 03 Code and Function Reuse
 
-AutoIt Flow 通过普通的 Python 代码/函数实现复用：重复操作沉淀为由 Agent 按 skill 规范编写、导入和组合的函数。
-面向用户和 Agent 时，**动作（action）** 指一组**指令（command）** 组合成、对应可复用函数的能力
-（如 `click_text`）；`command` 是单条底层调用，`handler` 是其实现。`af.action_names()` 返回已注册的指令名。
+AutoIt Flow achieves reuse through ordinary Python code/functions: repeated operations are distilled into functions that an Agent writes, imports, and composes according to the skill guidelines.
+For users and Agents, an **action** refers to a capability composed of one or more **commands** and mapped to a reusable function
+(such as `click_text`); a `command` is a single low-level call, and a `handler` is its implementation. `af.action_names()` returns the registered command names.
 
-## 1. 为什么用函数
+## 1. Why functions
 
-- Python 有类型检查、IDE 补全、单元测试、条件/循环/异常处理，适合表达复杂逻辑和函数组合。
-- 函数可以直接被脚本、测试和 Agent 复用。
-- 调试信息、中间结果和截图都是普通 Python 对象，配合 `af.traces` 可追溯。
+- Python has type checking, IDE completion, unit tests, and conditionals/loops/exception handling, which suits expressing complex logic and function composition.
+- Functions can be reused directly by scripts, tests, and Agents.
+- Debug information, intermediate results, and screenshots are ordinary Python objects and can be traced with `af.traces`.
 
-## 2. 推荐结构
+## 2. Recommended structure
 
-AutoIt Flow 通常不是主项目，而是主项目下的一个子项目，放在固定名称的独立文件夹
-`autoit-flow/` 中（使用连字符，避免和已安装的 `autoit_flow` 包重名）。模板、脚本、
-相关文档（软件说明书、脚本使用说明）、自动化函数和测试都放在这个子项目里，并各自
-使用独立文件夹：
+AutoIt Flow is usually not the main project but a subproject under it, placed in a separate folder with a fixed name,
+`autoit-flow/` (using a hyphen to avoid a name clash with the installed `autoit_flow` package). Templates, scripts,
+related documentation (software manuals, script usage guides), automation functions, and tests all go in this subproject, each in its own folder:
 
 ```
 main_project/
-└── autoit-flow/               # 固定子项目文件夹，不是主项目本身
+└── autoit-flow/               # fixed subproject folder, not the main project itself
     ├── README.md
     ├── release/
     │   └── skill-<name>-<version>.zip   # generated skill zip
     ├── automation/
     │   ├── __init__.py
     │   ├── common.py          # find_text / click_text / find_color / click_color / verify_*
-    │   └── yourapp.py         # 基于 common 的应用函数
+    │   └── yourapp.py         # app functions built on common
     ├── scripts/
-    │   └── do_task.py         # 组合函数完成一次任务
-    ├── templates/             # 大量模板文件（可按应用/状态分组）
+    │   └── do_task.py         # compose functions to complete a task
+    ├── templates/             # many template files (can be grouped by app/state)
     ├── docs/
-    │   ├── apps/              # 软件说明书：界面/状态图、元素规律、分辨率/DPI、注意事项
-    │   └── scripts/           # 脚本使用说明：用途、输入、步骤、限制
+    │   ├── apps/              # software manuals: UI/state diagrams, element patterns, resolution/DPI, notes
+    │   └── scripts/           # script usage guides: purpose, inputs, steps, limitations
     └── tests/
-        └── test_common.py     # 合成图片或 fake Runtime 单测
+        └── test_common.py     # unit tests with synthetic images or a fake Runtime
 ```
 
-模板、脚本和文档各自独立成文件夹，且都归属在 `autoit-flow/` 子项目内，不散落在
-主项目根目录。模板建议通过 `Runtime(data_dir=Path(__file__).resolve().parents[1])`
-指向子项目，让 `af.template.*` 使用 `autoit-flow/templates/`（默认 `Runtime()` 使用
-`%APPDATA%\autoit-flow\templates`）。任务脚本从 `scripts/` 运行或把子项目目录加入
-`PYTHONPATH` 后导入 `automation/`。
+Templates, scripts, and documentation each have their own folder, and all belong inside the `autoit-flow/` subproject rather than being
+scattered in the main project root. Templates are recommended to point at the subproject via `Runtime(data_dir=Path(__file__).resolve().parents[1])`
+so that `af.template.*` uses `autoit-flow/templates/` (the default `Runtime()` uses
+`%APPDATA%\autoit-flow\templates`). Task scripts run from `scripts/`, or add the subproject directory to
+`PYTHONPATH` before importing `automation/`.
 
-`README.md` 按 autoit-flow skill 的 README 标准编写（front matter 必填 `name`、`version`、
-`description`、`entry`，加固定章节）；可用 skill 的 `scripts/validate_skill.py` 校验，
-`scripts/build_skill.py` 生成 `release/skill-<name>-<version>.zip`。完整标准见
-[skill README](../skills/autoit-flow/README.md)。
+`README.md` is written according to the README standard of the autoit-flow skill (the front matter requires `name`, `version`,
+`description`, `entry`, plus the fixed sections); validate it with the skill's `scripts/validate_skill.py`, and
+use `scripts/build_skill.py` to generate `release/skill-<name>-<version>.zip`. See the
+[skill README](../skills/autoit-flow/README.md) for the full standard.
 
-`examples/reusable_functions.py` 是一份可直接复制的最小实现；`examples/action_template.py`
-是更短的动作函数模板（用 `watch.wait` 等待状态，而不是固定 `sleep`）。
+`examples/reusable_functions.py` is a minimal implementation you can copy directly; `examples/action_template.py`
+is a shorter action function template (using `watch.wait` to wait for state instead of a fixed `sleep`).
 
-## 3. 函数规范（摘要）
+## 3. Function guidelines (summary)
 
-完整 playbook 见 [Agent skill](../skills/autoit-flow/SKILL.md)。
+For the full playbook, see the [Agent skill](../skills/autoit-flow/SKILL.md).
 
-1. 一个函数只做一件事：定位函数只观察并返回命中；点击函数调用定位函数再点击；验证函数重新观察。
-2. 第一个参数为 `af: Runtime`（或把 Runtime 放在小类里），其余语义参数使用 keyword-only。
-3. 输入用语义参数：`text`、`color`、`selector`、`rect`、`tolerance`、`lang`、`occurrence`、
-   `timeout_ms`；不要在通用函数里写死 `x`/`y`。
-4. 定位函数优先用 `watch.wait` / `watch.iter` 观察并等待，超时抛出 `AfError`（如 `TARGET_NOT_FOUND`），
-   并附带 `hint`/`details`。
-5. 返回结构化证据（`screenX/screenY`、`bbox`、`shot` 等）；调用方直接使用观察产生的坐标。
-6. 通过调用组合复用：`click_text` 调 `find_text` 并把返回的命中结果作为参数传给 `click_hit`；应用脚本再调 `click_text`/`find_color`/`verify_text`。
-7. 有副作用的函数要做后置验证；建议减少使用时间间隔做触发，优先观察状态；固定 `sleep` 在退避、
-   动画时序等场景仍可使用，不强制禁止。
-8. 在 docstring 中写清前提、返回值、异常、副作用以及测试过的分辨率和 DPI。
+1. One function does one thing: locate functions only observe and return a hit; click functions call the locate function and then click; verify functions observe again.
+2. The first parameter is `af: Runtime` (or put the Runtime in a small class), and the remaining semantic parameters are keyword-only.
+3. Use semantic parameters for inputs: `text`, `color`, `selector`, `rect`, `tolerance`, `lang`, `occurrence`,
+   `timeout_ms`; do not hard-code `x`/`y` in general functions.
+4. Locate functions prefer `watch.wait` / `watch.iter` to observe and wait, and raise `AfError` on timeout (such as `TARGET_NOT_FOUND`),
+   with `hint`/`details` attached.
+5. Return structured evidence (`screenX/screenY`, `bbox`, `shot`, etc.); callers use the coordinates produced by observation directly.
+6. Reuse through composition: `click_text` calls `find_text` and passes the returned hit as an argument to `click_hit`; app scripts then call `click_text`/`find_color`/`verify_text`.
+7. Functions with side effects must perform post-condition verification; prefer observing state over time-based triggering; a fixed `sleep` is still acceptable
+   in scenarios such as backoff and animation timing, and is not strictly forbidden.
+8. In the docstring, document preconditions, return values, exceptions, side effects, and the tested resolutions and DPI.
 
-## 4. 函数组合示例（参数传递）
+## 4. Function composition example (argument passing)
 
 ```python
 from autoit_flow import Runtime
@@ -75,14 +74,14 @@ from automation.common import click_text, find_color, find_text
 
 with Runtime() as af:
     af.windows.activate(process="YourApp.exe")
-    click_text(af, "设置")
+    click_text(af, "Settings")
     hit = find_color(af, "#3498db", rect={"x": 800, "y": 450, "width": 500, "height": 300})
     click_hit(af, hit)
-    assert find_text(af, "已保存", timeout_ms=5000)["found"]
+    assert find_text(af, "Saved", timeout_ms=5000)["found"]
 ```
 
-选区截图 + 颜色 / 选区截图 + 文本 / 目标检测的完整可复用实现见
-[函数配方](../skills/autoit-flow/references/function-cookbook.md)。函数之间不引入任何隐式数据链：
-需要的数据由调用方保存在变量中，再作为参数显式传给下一个函数。
+For complete reusable implementations of region screenshot + color / region screenshot + text / object detection, see the
+[function cookbook](../skills/autoit-flow/references/function-cookbook.md). Functions do not introduce any implicit data chain:
+the caller stores the data it needs in a variable and explicitly passes it as an argument to the next function.
 
-下一步：[04 Agent 使用](<../04-agent/README.md>)。
+Next: [04 Agent Usage](<../04-agent/README.md>).

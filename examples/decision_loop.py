@@ -1,7 +1,7 @@
 """Minimal observe -> decide -> execute -> verify decision loop.
 
-The loop is deliberately policy-agnostic: ``decide`` is the seam where an AI
-agent (or a small rule-based policy) turns a structured UI state into one
+The loop is deliberately policy-agnostic: ``decide`` is the seam where an Agent
+(or a small rule-based policy) turns a structured UI state into one
 action.  The bundled Slay the Spire 2 policy only navigates the main menu to
 the single-player mode screen, which is enough to demonstrate the loop
 against a real, complex game UI without needing game-specific progress logic.
@@ -175,7 +175,7 @@ def observe_sts2(af: Runtime, *, window_title: str = "Slay the Spire 2", lang: s
 
 
 def sts2_decide(state: dict[str, Any]) -> dict[str, Any] | None:
-    """Rule-based stand-in for an AI agent: main menu -> single-player screen."""
+    """Rule-based stand-in for an Agent: main menu -> single-player screen."""
     if state.get("scene") == "mode_select":
         return None
     if state.get("scene") == "main_menu" and "单人模式" in state.get("actions", {}):

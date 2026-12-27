@@ -10,7 +10,7 @@ Then any Python script can share that Runtime::
 
     af = connect()
     shot = af.screen.shot()
-    hit = af.ocr.find("保存", image=shot["path"], origin={"x": shot["x"], "y": shot["y"]})
+    hit = af.ocr.find("Save", image=shot["path"], origin={"x": shot["x"], "y": shot["y"]})
     af.input.click(hit["screenX"], hit["screenY"])
 
 ``close()`` (and the ``with`` context) only detaches this client; call

@@ -28,13 +28,13 @@ REQUIRED_DIRS = (
 )
 REQUIRED_FIELDS = ("name", "version", "description", "entry")
 REQUIRED_SECTIONS = (
-    "功能",
-    "环境与依赖",
-    "脚本清单",
-    "使用示例",
-    "输入输出",
-    "安全与权限",
-    "限制",
+    "Features",
+    "Environment and Dependencies",
+    "Script List",
+    "Usage Example",
+    "Input and Output",
+    "Safety and Permissions",
+    "Limitations",
 )
 
 # DSH skill names are kebab-case; the version is also used in the zip filename.

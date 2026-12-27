@@ -1,133 +1,133 @@
-# AutoIt Flow 实现契约
+# AutoIt Flow Implementation Contracts
 
-AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`）。
-可选的常驻热 Runtime 通过 `autoit_flow.remote_daemon` 与 `remotefunc` 按需启动，默认不运行。
-本文件记录模块边界、数据约定与 AutoIt 执行器协议，供开发者和测试维护者参考。
+AutoIt Flow is a public **Python API library** (`autoit_flow`).
+The optional persistent hot Runtime starts on demand via `autoit_flow.remote_daemon` and `remotefunc`, and is not running by default.
+This document records module boundaries, data conventions, and the AutoIt executor protocol for developers and test maintainers.
 
-## 1. 目录与职责
+## 1. Directories and responsibilities
 
-| 路径 | 职责 |
+| Path | Responsibility |
 | --- | --- |
-| `src/autoit_flow/runtime.py` | `Runtime` 对象、命名空间 API、生命周期、按需创建 AutoIt 执行器、轨迹记录 |
-| `src/autoit_flow/handlers.py` | 窗口/进程/输入/屏幕/等待/UIA 等动作处理函数与公共观察入口 |
-| `src/autoit_flow/image.py`、`ocr.py` | 图像信息/取色/连通域查找与 RapidOCR（PaddleOCR ONNX）适配 |
-| `src/autoit_flow/detect.py` | YOLO11n ONNX 模型下载/缓存、预处理、推理与 NMS 解码 |
-| `src/autoit_flow/layout.py` | ImgL 风格语义布局：在 RapidOCR 之上用边框/对比色块/均匀性等几何启发式分类窗口与按钮/输入框/标签/文本元素，生成元素 ID |
-| `src/autoit_flow/remote.py` | 可选热 Runtime 客户端（HTTP/JSON RPC，`RemoteRuntime`/`connect`） |
-| `src/autoit_flow/remote_service.py`、`remote_daemon.py` | 热 Runtime 服务端（基于 `remotefunc` 的 `@shared` 与 HTTP 服务器）及 `python -m autoit_flow.remote_daemon` 入口 |
-| `src/autoit_flow/selector.py`、`permissions.py` | 选择器解析、窗口匹配、L2 权限白名单 |
-| `src/autoit_flow/config.py`、`traces.py`、`errors.py` | 配置、轨迹、`AfError` 错误模型 |
-| `src/autoit_flow/executor.py`、`au3/**` | AutoIt 执行器客户端与随包分发的 `.au3` 脚本 |
-| `src/autoit_flow/_vcrt.py`、`_vendor/msvcrt/**` | Windows 下预加载随包的 VC++ x64 运行库 DLL（ONNX Runtime 用），避免依赖系统 VC++ Redistributable |
-| `tests/python/**` | Python 单元/组件测试（不依赖真实 AutoIt 的用例使用临时数据目录） |
+| `src/autoit_flow/runtime.py` | `Runtime` object, namespace API, lifecycle, on-demand creation of the AutoIt executor, trace recording |
+| `src/autoit_flow/handlers.py` | Action handler functions for window/process/input/screen/wait/UIA, and common observation entry points |
+| `src/autoit_flow/image.py`, `ocr.py` | Image information/color picking/connected-component search, and the RapidOCR (PaddleOCR ONNX) adapter |
+| `src/autoit_flow/detect.py` | YOLO11n ONNX model download/cache, preprocessing, inference, and NMS decoding |
+| `src/autoit_flow/layout.py` | ImgL-style semantic layout: on top of RapidOCR, classifies windows and button/input/label/text elements using geometric heuristics such as borders/contrasting color blocks/uniformity, and generates element IDs |
+| `src/autoit_flow/remote.py` | Optional hot Runtime client (HTTP/JSON RPC, `RemoteRuntime`/`connect`) |
+| `src/autoit_flow/remote_service.py`, `remote_daemon.py` | Hot Runtime server side (HTTP server based on `remotefunc`'s `@shared`) and the `python -m autoit_flow.remote_daemon` entry point |
+| `src/autoit_flow/selector.py`, `permissions.py` | Selector parsing, window matching, L2 permission allowlist |
+| `src/autoit_flow/config.py`, `traces.py`, `errors.py` | Configuration, traces, `AfError` error model |
+| `src/autoit_flow/executor.py`, `au3/**` | AutoIt executor client and `.au3` scripts distributed with the package |
+| `src/autoit_flow/_vcrt.py`, `_vendor/msvcrt/**` | Preload the bundled VC++ x64 runtime DLLs on Windows (used by ONNX Runtime) to avoid depending on the system VC++ Redistributable |
+| `tests/python/**` | Python unit/component tests (cases that do not rely on real AutoIt use a temporary data directory) |
 
-## 2. Runtime 与错误约定
+## 2. Runtime and error conventions
 
-- 入口：`from autoit_flow import Runtime`。`Runtime(data_dir=..., autoit_path=..., config=...)`
-  支持 `with` 上下文；退出时关闭执行器并结束等待事件。
-- 公共命名空间：`windows`、`process`、`screen`、`cursor`、`input`、`clipboard`、`wait`、
-  `uia`、`image`、`ocr`、`detect`、`layout`、`config`、`traces`（别名 `trace`），以及
-  `doctor()`、`observe(...)`、`ping()`、`call(action, args)`。
-- 所有返回值为可 JSON 序列化的 Python 数据，字段名使用 camelCase：
-  `screen.shot` → `{ path, x, y, width, height, ... }`；`ocr.find` → `{ found, x, y, screenX,
-  screenY, bbox, matches, ... }`；`ocr.find().matches[]` 每项含 `text`（所在整行）、`lineText`、
-  `match`（命中的子串）、`bbox`，有原点时另含 `screenX/screenY/screenBbox`；`image.find` →
+- Entry point: `from autoit_flow import Runtime`. `Runtime(data_dir=..., autoit_path=..., config=...)`
+  supports the `with` context; on exit it shuts down the executor and ends wait events.
+- Public namespaces: `windows`, `process`, `screen`, `cursor`, `input`, `clipboard`, `wait`,
+  `uia`, `image`, `ocr`, `detect`, `layout`, `config`, `traces` (alias `trace`), as well as
+  `doctor()`, `observe(...)`, `ping()`, `call(action, args)`.
+- All return values are JSON-serializable Python data with camelCase field names:
+  `screen.shot` → `{ path, x, y, width, height, ... }`; `ocr.find` → `{ found, x, y, screenX,
+  screenY, bbox, matches, ... }`; each entry in `ocr.find().matches[]` contains `text` (the whole line it is on), `lineText`,
+  `match` (the matched substring), `bbox`, and, when an origin is present, also `screenX/screenY/screenBbox`; `image.find` →
   `{ found, imageX, imageY, screenX, screenY, bbox,
-  matchedComponent, ... }`；`detect.find` → `{ width, height, model, found, count, detections[] }`。
+  matchedComponent, ... }`; `detect.find` → `{ width, height, model, found, count, detections[] }`.
   `layout.analyze` → `{ id, image, width, height, origin?, windows[], elements[], ocrBoxes[],
-  metadata }`；每个元素含 `id`、`type`（`button`/`iconButton`/`input`/`label`/`text`）、`text`、
-  `bbox`、`imageX/imageY`、`clickable`、`confidence`、`windowId`，`input` 可带 `label`；有屏幕原点时
-  附 `screenX/screenY/screenBbox`，`x/y` 别名优先屏幕坐标。`layout.find` → `{ found, occurrence,
-  total, matches[], ... }` 并带最佳元素字段。元素 ID 为 `<traceId 前 8 位>:<type>-<序号>`。
-- `uia.query` → `{ hwnd, view, root, nodeCount, truncated, timedOut, maxDepth, maxNodes, elapsedMs }`；
-  `root` 为只读 UIA 节点树（`name`、`controlType`、`controlTypeId`、`localizedControlType`、
-  `automationId`、`className`、`x`/`y`/`width`/`height`、`enabled`、`offscreen`、`keyboardFocusable`、
-  `hasKeyboardFocus`、`processId`、`depth`，有值时附 `value`，子节点在 `children[]`）。
-  `observe(with_uia=True)` 会把同一结果写入快照的 `uia` 字段。
-  `observe(with_ocr=True)` 把 `ocr.read` 结果写入 `ocr` 字段；`observe(with_layout=True)` 把布局场景写入
-  `layout` 字段、把元素列表写入 `elements` 字段，并登记元素 ID（快照带 `snapshotId`）。两者共用一次截图。
-  `input.click(element=<元素>)` 或 `input.click(element_id="<id>")` 按元素的 `screenX/screenY` 点击；
-  未登记 ID 抛 `TARGET_NOT_FOUND`，元素缺少屏幕坐标抛 `USAGE_ERROR`。
-  `windows.list/info` 的窗口记录含 `x/y/width/height/rect`、`pid/class/title/visible/active`；
-  `process` 在低完整性进程查询更高完整性窗口时可能为空，应回退到 `title/class/pid/hwnd`。
-- 错误统一抛出 `AfError(code, message, hint?, details?)`。错误码：`USAGE_ERROR`、
-   `TARGET_NOT_FOUND`、`TARGET_NOT_UNIQUE`、`TIMEOUT`、`NEEDS_APPROVAL`、
-   `CONFIG_ERROR`、`EXECUTOR_ERROR`、`OBSERVE_UNAVAILABLE`、`MODEL_DOWNLOAD_ERROR`、
-   `DETECT_ERROR`、`DEPENDENCY_ERROR`、`INTERNAL_ERROR`、`UIPI_BLOCKED`、`REMOTE_UNAVAILABLE`、
-   `REMOTE_ERROR`、`REMOTE_UNSUPPORTED`。
-- `input.click/move/key/type` 会预检目标窗口与 Runtime 的完整性级别；目标更高时抛
-  `UIPI_BLOCKED`，不会静默发送失败。需要在正常（Medium 或更高）交互式桌面会话中启动热 Runtime
-  daemon，或被沙箱降为 Low 的进程只能驱动同为 Low 的窗口。
-- 每个动作写入 `<数据目录>/traces/`；`Runtime.last_trace_id` 指向最近一次调用，
-  `traces.recent(limit)` 与 `traces.show(trace_id)` 读取。
+  metadata }`; each element contains `id`, `type` (`button`/`iconButton`/`input`/`label`/`text`), `text`,
+  `bbox`, `imageX/imageY`, `clickable`, `confidence`, `windowId`, and `input` may carry `label`; when a screen origin is available,
+  `screenX/screenY/screenBbox` are attached, and the `x/y` aliases prefer screen coordinates. `layout.find` → `{ found, occurrence,
+  total, matches[], ... }` with the best element's fields. Element IDs are `<first 8 characters of traceId>:<type>-<index>`.
+- `uia.query` → `{ hwnd, view, root, nodeCount, truncated, timedOut, maxDepth, maxNodes, elapsedMs }`;
+  `root` is a read-only UIA node tree (`name`, `controlType`, `controlTypeId`, `localizedControlType`,
+  `automationId`, `className`, `x`/`y`/`width`/`height`, `enabled`, `offscreen`, `keyboardFocusable`,
+  `hasKeyboardFocus`, `processId`, `depth`, with `value` when available and child nodes in `children[]`).
+  `observe(with_uia=True)` writes the same result into the snapshot's `uia` field.
+  `observe(with_ocr=True)` writes the `ocr.read` result into the `ocr` field; `observe(with_layout=True)` writes the layout scene into the
+  `layout` field and the element list into the `elements` field, and registers element IDs (the snapshot carries `snapshotId`). The latter two share one screenshot.
+  `input.click(element=<element>)` or `input.click(element_id="<id>")` clicks at the element's `screenX/screenY`;
+  an unregistered ID raises `TARGET_NOT_FOUND`, and an element missing screen coordinates raises `USAGE_ERROR`.
+  Window records from `windows.list/info` contain `x/y/width/height/rect` and `pid/class/title/visible/active`;
+  when `process` queries a higher-integrity window from a low-integrity process, the result may be empty and it should fall back to `title/class/pid/hwnd`.
+- Errors are uniformly raised as `AfError(code, message, hint?, details?)`. Error codes: `USAGE_ERROR`,
+  `TARGET_NOT_FOUND`, `TARGET_NOT_UNIQUE`, `TIMEOUT`, `NEEDS_APPROVAL`,
+  `CONFIG_ERROR`, `EXECUTOR_ERROR`, `OBSERVE_UNAVAILABLE`, `MODEL_DOWNLOAD_ERROR`,
+  `DETECT_ERROR`, `DEPENDENCY_ERROR`, `INTERNAL_ERROR`, `UIPI_BLOCKED`, `REMOTE_UNAVAILABLE`,
+  `REMOTE_ERROR`, `REMOTE_UNSUPPORTED`.
+- `input.click/move/key/type` pre-checks the integrity levels of the target window and the Runtime; if the target is higher, it raises
+  `UIPI_BLOCKED` instead of silently failing to send. The hot Runtime
+  daemon must be started in a normal (Medium or higher) interactive desktop session; processes downgraded to Low by a sandbox can only drive windows that are also Low.
+- Every action is written to `<data directory>/traces/`; `Runtime.last_trace_id` points to the most recent call,
+  and `traces.recent(limit)` and `traces.show(trace_id)` read them.
 
-## 3. 数据目录
+## 3. Data directory
 
-数据目录由 `AF_HOME` 决定，缺省 `%APPDATA%\autoit-flow`。包含：
+The data directory is determined by `AF_HOME`, defaulting to `%APPDATA%\autoit-flow`. It contains:
 
-- `config.json`：用户配置（超时、AutoIt 路径、权限白名单等）。
-- `traces/`、`screenshots/`、`logs/`、`templates/`、`models/`：运行产物与预留目录；
-  `models/` 缓存自动下载的 YOLO ONNX 权重（下载时先写 `.part` 临时文件，校验后原子替换）。
+- `config.json`: user configuration (timeouts, AutoIt path, permission allowlist, etc.).
+- `traces/`, `screenshots/`, `logs/`, `templates/`, `models/`: runtime artifacts and reserved directories;
+  `models/` caches automatically downloaded YOLO ONNX weights (downloads first write a `.part` temporary file and atomically replace it after verification).
 
-## 4. AutoIt 执行器协议
+## 4. AutoIt executor protocol
 
-- Python 客户端在 `<tmpDir>` 下写 `request.json`（UTF-8，无 BOM），调用
-  `<autoit.exe> /ErrorStdOut <dispatch.au3> request.json`，等待进程退出后读取 `response.json`，
-  并受超时控制（超时会结束进程并返回 `TIMEOUT`）。
-- 单次调用 = 一个 AutoIt 子进程（不维持常驻会话）。请求/响应字段：
-  `{ id, command, params }` → `{ id, ok, data?, error? }`。
-- 编码统一 UTF-8；日志不得写入 stdout；参数校验失败返回 `USAGE_ERROR`，目标不存在返回
-  `TARGET_NOT_FOUND`，执行失败返回 `EXECUTOR_ERROR`。
-- 命令包括：`ping`、`window.list/info/activate/close/show/move/tree`、`uia.query`、`screen.capture`、
-  `cursor.position`、`input.click/move/drag/key/type`、`input.settext`、`clipboard.get/set`、
-  `process.list/start/kill`、`wait.for`、`window.capture` 等；对应客户端封装在
-  `handlers.py` 与 `Runtime` 命名空间中。
-- Python 侧的观察命令（不经 AutoIt 执行器）：`ocr.read/find`、`image.*`、`template.*`、`detect.*`、
-  `layout.analyze/find`、`observe` 等。
-- UIA 查询直接使用 `IUIAutomation` COM 接口（`ControlViewWalker`/`ContentViewWalker`/`RawViewWalker`），
-  不使用缓存请求；遍历受 `depth`/`maxNodes`/`timeoutMs` 限制，返回 `truncated`/`timedOut` 标记。
-  对 `Chrome_WidgetWin*` 窗口，执行器等待上限为 8 秒；若执行器超时，`uia.query` 返回
-  `root=None`、`nodeCount=0`、`truncated=true`、`timedOut=true` 和 `error`/`hint` 的空结果，
-  不抛 `TIMEOUT`；其他窗口超时仍按原协议抛错。
+- The Python client writes `request.json` (UTF-8, no BOM) under `<tmpDir>` and invokes
+  `<autoit.exe> /ErrorStdOut <dispatch.au3> request.json`, waits for the process to exit, then reads `response.json`,
+  all under timeout control (a timeout terminates the process and returns `TIMEOUT`).
+- One call = one AutoIt child process (no persistent session). Request/response fields:
+  `{ id, command, params }` → `{ id, ok, data?, error? }`.
+- Encoding is uniformly UTF-8; logs must not be written to stdout; parameter validation failures return `USAGE_ERROR`, a missing target returns
+  `TARGET_NOT_FOUND`, and execution failures return `EXECUTOR_ERROR`.
+- Commands include: `ping`, `window.list/info/activate/close/show/move/tree`, `uia.query`, `screen.capture`,
+  `cursor.position`, `input.click/move/drag/key/type`, `input.settext`, `clipboard.get/set`,
+  `process.list/start/kill`, `wait.for`, `window.capture`, etc.; the corresponding client wrappers are in
+  `handlers.py` and the `Runtime` namespaces.
+- Python-side observation commands (which do not go through the AutoIt executor): `ocr.read/find`, `image.*`, `template.*`, `detect.*`,
+  `layout.analyze/find`, `observe`, etc.
+- UIA queries use the `IUIAutomation` COM interface directly (`ControlViewWalker`/`ContentViewWalker`/`RawViewWalker`),
+  without cached requests; traversal is bounded by `depth`/`maxNodes`/`timeoutMs` and returns `truncated`/`timedOut` flags.
+  For `Chrome_WidgetWin*` windows, the executor wait limit is 8 seconds; if the executor times out, `uia.query` returns
+  an empty result with `root=None`, `nodeCount=0`, `truncated=true`, `timedOut=true`, plus `error`/`hint`,
+  without raising `TIMEOUT`; timeouts for other windows still raise per the original protocol.
 
-## 5. 可选热 Runtime（remotefunc）
+## 5. Optional hot Runtime (remotefunc)
 
-- 可选模块 `remote.py`/`remote_service.py`/`remote_daemon.py` 提供
-  `python -m autoit_flow.remote_daemon [--port N] [--data-dir PATH] [--autoit PATH]` 守护进程，在进程内持有
-  一个 `Runtime`；必须以交互式桌面会话运行。服务端用 `remotefunc` 的 `@shared` 注册并启动 HTTP 服务器
-  （仅 loopback），对外只暴露 `autoit_flow.remote_service.rpc_invoke`。
-- 客户端 `autoit_flow.remote.connect(host=..., port=..., timeout=...)` 使用同一 HTTP/JSON 协议，发送
-  `{function: "autoit_flow.remote_service.rpc_invoke", args: [namespace, method, args, kwargs], kwargs: {}}`，
-  服务端返回 `{ok: true, result}` 或 `{ok: false, error: {code, message?, hint?, details?}}`。客户端单次超时
-  默认 120 秒，可配；不依赖 `remotefunc` 的客户端（其固定 30 秒超时不足）。`function` 名称在
-  `remote_service.RPC_FUNCTION` 与客户端常量间保持一致。
-- 客户端命名空间方法与本地 `Runtime` 相同（由服务端执行真实 API 方法），`__runtime__` 代理 Runtime 级方法、
-  属性，`__remote__` 提供 `health`/`shutdown`；`close()`/`with` 只断开客户端，`shutdown()` 才停止守护进程。
-  服务端用锁串行执行调用；长调用阻塞其他客户端。
-- 仅支持 JSON 可序列化的参数/返回值：回调参数在客户端 JSON 序列化失败时抛 `USAGE_ERROR`；返回生成器、
-  `WatchHandle` 等不可序列化结果时服务端返回 `REMOTE_UNSUPPORTED`。
-- 传输失败返回 `REMOTE_UNAVAILABLE`，客户端超时返回 `TIMEOUT`；依赖缺失时 `serve()` 抛
-  `DEPENDENCY_ERROR`。`remotefunc` 无认证且协议接受 pickle 回退，只应在本机可信环境使用，不得暴露端口。
+- The optional modules `remote.py`/`remote_service.py`/`remote_daemon.py` provide the
+  `python -m autoit_flow.remote_daemon [--port N] [--data-dir PATH] [--autoit PATH]` daemon, which holds one `Runtime`
+  inside the process; it must run in an interactive desktop session. The server registers with `remotefunc`'s `@shared` and starts an HTTP server
+  (loopback only), exposing only `autoit_flow.remote_service.rpc_invoke` externally.
+- The client `autoit_flow.remote.connect(host=..., port=..., timeout=...)` uses the same HTTP/JSON protocol and sends
+  `{function: "autoit_flow.remote_service.rpc_invoke", args: [namespace, method, args, kwargs], kwargs: {}}`,
+  and the server returns `{ok: true, result}` or `{ok: false, error: {code, message?, hint?, details?}}`. The client's default per-call timeout
+  is 120 seconds and is configurable; it does not depend on the `remotefunc` client (whose fixed 30-second timeout is insufficient). The `function` name stays
+  consistent between `remote_service.RPC_FUNCTION` and the client constant.
+- Client namespace methods are the same as the local `Runtime` (real API methods are executed by the server); `__runtime__` proxies Runtime-level methods and
+  properties, and `__remote__` provides `health`/`shutdown`; `close()`/`with` only disconnect the client, while `shutdown()` stops the daemon.
+  The server serializes calls with a lock; long calls block other clients.
+- Only JSON-serializable arguments/return values are supported: callback arguments raise `USAGE_ERROR` when JSON serialization fails on the client; when a generator,
+  `WatchHandle`, or another non-serializable result is returned, the server returns `REMOTE_UNSUPPORTED`.
+- Transport failures return `REMOTE_UNAVAILABLE`, and client timeouts return `TIMEOUT`; when a dependency is missing, `serve()` raises
+  `DEPENDENCY_ERROR`. `remotefunc` has no authentication and its protocol accepts a pickle fallback, so it should only be used in a trusted local environment and must not expose the port.
 
-## 6. 权限与安全
+## 6. Permissions and security
 
-- `process.start` / `process.kill` 属于 L2：目标进程名/可执行路径必须在
-  `config.permissions.l2Allowlist` 中，否则抛出 `NEEDS_APPROVAL`。
-- `Runtime.config.allow_l2(*entries)` 是显式授权入口；其余 `config.set(...)` 校验配置键。
+- `process.start` / `process.kill` are L2: the target process name/executable path must be in
+  `config.permissions.l2Allowlist`, otherwise `NEEDS_APPROVAL` is raised.
+- `Runtime.config.allow_l2(*entries)` is the explicit authorization entry point; other `config.set(...)` calls validate configuration keys.
 
-## 7. 代码复用约定
+## 7. Code reuse conventions
 
-- 重复操作由使用方写成 Python 函数/模块（建议放在主项目的固定子项目目录
-  `autoit-flow/automation/`，模板、脚本、文档分别放在 `autoit-flow/templates/`、
-  `autoit-flow/scripts/`、`autoit-flow/docs/`），规范见
-  [Agent skill](../skills/autoit-flow/SKILL.md) 与 `examples/reusable_functions.py`：
-  单职责、`af: Runtime` 首参、语义参数、超时重试、结构化返回、组合复用。
-- 函数之间只通过参数与返回值传递数据。
+- Repeated operations are written by users as Python functions/modules (recommended in the main project's fixed subproject directory
+  `autoit-flow/automation/`, with templates, scripts, and documentation in `autoit-flow/templates/`,
+  `autoit-flow/scripts/`, and `autoit-flow/docs/` respectively); the guidelines are in the
+  [Agent skill](../skills/autoit-flow/SKILL.md) and `examples/reusable_functions.py`:
+  single responsibility, `af: Runtime` first parameter, semantic parameters, timeout retries, structured returns, composition-based reuse.
+- Functions pass data between one another only through arguments and return values.
 
-## 8. 测试与构建
+## 8. Testing and build
 
-- 安装：`python -m pip install -e .`（热 Runtime 的 `remotefunc` 已是常规依赖）。构建与包数据由 `pyproject.toml` 管理
-  （`au3/**/*.au3` 与 `resources/**/*` 随包分发）。
-- 测试：`$env:PYTHONPATH="src"; python -m unittest discover -s tests/python -v`。
-  未安装 `remotefunc` 时，依赖真实 `remotefunc` 服务端的测试自动跳过；客户端协议测试不依赖它。
-- 真实桌面验证需在交互式 Windows 会话中运行，并允许用测试脚本启动/关闭目标应用。
+- Install: `python -m pip install -e .` (`remotefunc` for the hot Runtime is already a regular dependency). Build and package data are managed by `pyproject.toml`
+  (`au3/**/*.au3` and `resources/**/*` are shipped with the package).
+- Tests: `$env:PYTHONPATH="src"; python -m unittest discover -s tests/python -v`.
+  When `remotefunc` is not installed, tests that depend on the real `remotefunc` server are skipped automatically; client protocol tests do not depend on it.
+- Real desktop verification must run in an interactive Windows session and must allow the test script to start/close the target application.

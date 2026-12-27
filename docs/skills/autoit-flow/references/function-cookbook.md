@@ -33,7 +33,7 @@ from autoit_flow import Runtime
 with Runtime() as af:
     rect = {"x": 111, "y": 300, "width": 600, "height": 700}
     shot = af.screen.shot(rect=rect)
-    hit = af.ocr.find("点击次数", image=shot["path"],
+    hit = af.ocr.find("Click count", image=shot["path"],
                       origin={"x": shot["x"], "y": shot["y"]})
     if hit["found"]:
         af.input.click(hit["screenX"], hit["screenY"])
@@ -64,10 +64,12 @@ with Runtime() as af:
         print("not found", shot["path"])
 ```
 
-`classes` 使用 COCO 80 类名称（`af.detect.models()` 可查看标签与模型缓存状态）；省略表示全部类。
-`conf`、`iou`、`maxResults` 可调；首次调用会自动下载 `yolo11n.onnx`（约 10.9 MB）。
-通用 UI 按钮/文本不在 COCO 类中，优先用 OCR、颜色或控件树；这个模型适合画面中的物体目标和自定义绘制目标。
-当 UI 是自绘/Electron 界面、UIA 稀疏且 OCR 文本行难以区分按钮与输入框时，改用下面的语义布局配方。
+`classes` uses COCO 80-class names (`af.detect.models()` shows labels and model cache status);
+omit it to include all classes. `conf`, `iou` and `maxResults` are adjustable; the first call
+downloads `yolo11n.onnx` automatically (about 10.9 MB). Generic UI buttons/text are not COCO
+classes, so prefer OCR, color or the control tree for them; this model is suited to object targets in
+the scene and custom-drawn targets. When the UI is custom-drawn/Electron, UIA is sparse, and OCR
+text lines make it hard to distinguish buttons from inputs, use the semantic layout recipe below.
 
 ## 4. Make them reusable functions
 
@@ -115,10 +117,10 @@ from automation.common import click_hit, click_text, find_color, find_text
 
 with Runtime() as af:
     af.windows.activate(process="YourApp.exe")
-    click_text(af, "设置")
+    click_text(af, "Settings")
     hit = find_color(af, "#3498db", rect={"x": 800, "y": 450, "width": 500, "height": 300})
     click_hit(af, hit)
-    found = find_text(af, "已保存", timeout_ms=5000)
+    found = find_text(af, "Saved", timeout_ms=5000)
     assert found["found"]
 ```
 
@@ -190,9 +192,9 @@ def wait_stable(af, kind, condition=None, *, stable_ms=500, timeout_ms=5000,
             return event
     raise TimeoutError("UI did not reach a stable state")
 
-# Example: wait until "确定" is visible AND the OCR snapshot has been unchanged for 400 ms.
+# Example: wait until "OK" is visible AND the OCR snapshot has been unchanged for 400 ms.
 ev = wait_stable(af, "ocr", condition=lambda v: v["found"],
-                 text="确定", window={"process": "YourApp.exe"}, stable_ms=400)
+                 text="OK", window={"process": "YourApp.exe"}, stable_ms=400)
 ```
 
 - Reset stability on any fingerprint change or condition becoming false; keep an overall timeout.
@@ -258,7 +260,7 @@ After the helper returns, locate and click from that same screenshot without ano
 ```python
 shot, text, _ = wait_region_text_settled(
     af, {"hwnd": win["hwnd"]}, rect={"x": 700, "y": 80, "width": 1800, "height": 1300})
-hit = af.ocr.find("导出数据", image=shot["path"],
+hit = af.ocr.find("Export Data", image=shot["path"],
                   origin={"x": shot["x"], "y": shot["y"]})
 if hit["found"]:
     af.input.click(hit["screenX"], hit["screenY"])
@@ -295,7 +297,7 @@ from autoit_flow import Runtime
 with Runtime() as af:
     shot = af.screen.shot(window={"process": "your-app.exe"})
     scene = af.layout.analyze(shot["path"], origin={"x": shot["x"], "y": shot["y"]})
-    hit = af.layout.find("保存", type="button", scene=scene)
+    hit = af.layout.find("Save", type="button", scene=scene)
     if hit["found"]:
         af.input.click(element_id=hit["id"])
     # one capture for OCR + layout, with element ids registered for clicking
@@ -331,7 +333,7 @@ af.health()                         # lazy connect: fail fast if the daemon is n
 win = af.wait.for_("window", process="your-app.exe", timeout_ms=30000)
 shot = af.screen.shot(hwnd=win["hwnd"])
 scene = af.layout.analyze(shot["path"], origin={"x": shot["x"], "y": shot["y"]})
-hit = af.layout.find("保存", type="button", scene=scene)
+hit = af.layout.find("Save", type="button", scene=scene)
 af.input.click(element_id=hit["id"])
 # another script process can click the same id later; af.close() only detaches
 ```

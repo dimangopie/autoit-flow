@@ -10,7 +10,7 @@ AutoIt executor, OCR/YOLO engines, the layout element registry and traces. Reuse
 ordinary Python functions/modules you write, import and test. Use it when you must
 **operate a GUI**, not when you can call an API directly.
 
-**Terminology:** an **action (动作)** is a reusable Python function composed of **commands (指令)**
+**Terminology:** an **action** is a reusable Python function composed of **commands**
 such as `ocr.find` or `input.click`; a **handler** is a command's implementation.
 `af.action_names()` lists registered commands. Full API reference: `docs/02-commands/README.md`.
 
@@ -88,7 +88,7 @@ Locator rules:
   image coordinates in `bbox`, and (when an origin/capture position is known) `screenX/screenY/
   screenBbox`. The top-level best hit also carries those fields; `ocr.read` lines use `text`.
 - Verify every side-effecting action with a fresh observation; do not assume a click landed.
-- **Click by element:** `hit = af.layout.find("保存", type="button", scene=scene)` then
+- **Click by element:** `hit = af.layout.find("Save", type="button", scene=scene)` then
   `af.input.click(element=hit)` or `af.input.click(element_id=hit["id"])`.
   `element_id` resolves only elements registered by `observe(with_layout=True)` or
   `layout.analyze` in the current Runtime (recent snapshots). `element=` accepts a full element or a
@@ -102,7 +102,7 @@ For UIA-sparse or custom-drawn UIs, rebuild a semantic scene from one screenshot
 ```python
 with Runtime() as af:
     snap = af.observe(window={"process": "your-app.exe"}, with_ocr=True, with_layout=True)
-    hit = af.layout.find("保存", type="button", scene=snap["layout"])
+    hit = af.layout.find("Save", type="button", scene=snap["layout"])
     if hit["found"]:
         af.input.click(element_id=hit["id"])   # or af.input.click(element=hit)
 ```
@@ -142,54 +142,60 @@ timing, not for guessing readiness.
 - `watch` kinds: `window`, `process`, `file`, `ocr`, `color`, `template`, `detect`, `frame`, `uia`,
   `custom` (no `layout`).
 
-一段等待状态变化的脚本通常可以写成下面的形式：
+A script that waits for a state change can usually be written as follows:
 
 ```python
 import time
 
-# 先等窗口出现，再等窗口内出现某段文本；两者都带超时，超时抛 TIMEOUT。
+# Wait for the window to appear, then for some text inside it; both have timeouts that raise TIMEOUT.
 win = af.wait.for_("window", title="YourApp", timeout_ms=30000)
-ev = af.watch.wait("ocr", text="完成",
+ev = af.watch.wait("ocr", text="Done",
                    window={"hwnd": win["hwnd"]}, timeout_ms=120000)
 print(ev["value"]["found"])
-# 远程 Runtime 下不要传本地 lambda；OCR 的默认谓词就是 found。
+# Do not pass a local lambda under a remote Runtime; the default OCR predicate is found.
 
-# 没有合适的 watch kind 时，用短间隔轮询并设置总超时：
+# When no watch kind fits, poll at a short interval with an overall timeout:
 deadline = time.monotonic() + 15
 while time.monotonic() < deadline:
-    # 读取窗口/截图/OCR 并判断进度或状态；满足条件则 break
+    # Read the window/screenshot/OCR and check progress or state; break when the condition holds
     ...
     time.sleep(0.3)
 else:
     raise TimeoutError("condition not met within 15s")
 ```
 
-对比固定等待的写法：`time.sleep(25)` 之后直接截图，UI 早好了会白等，UI 慢了会截到中间状态；
-`next(w for w in af.windows.list(visible_only=True)["windows"] if ...)` 在窗口不存在时会抛
-`StopIteration`。把“何时继续”交给上面的可观察条件和超时，脚本对速度变化和窗口变化会更稳。
+Compare with a fixed wait: taking a screenshot right after `time.sleep(25)` wastes time if the UI
+is ready early and captures an intermediate state if the UI is slow; `next(w for w in
+af.windows.list(visible_only=True)["windows"] if ...)` raises `StopIteration` when the window does
+not exist. Delegating “when to continue” to the observable conditions and timeouts above makes the
+script more robust to speed and window changes.
 
-命中即点击（远程 Runtime 下不要传本地 `lambda`，用默认 `found` 谓词）：
+Click as soon as a hit arrives (do not pass a local `lambda` under a remote Runtime; use the default
+`found` predicate):
 
 ```python
 from autoit_flow.errors import AfError
 
 win = af.wait.for_("window", title="YourApp", timeout_ms=30000)
 try:
-    hit = af.watch.wait("ocr", text="导出数据",
+    hit = af.watch.wait("ocr", text="Export Data",
                         window={"hwnd": win["hwnd"]}, timeout_ms=30000)["value"]
-    af.input.click(hit["screenX"], hit["screenY"])   # 命中后立即点击，不额外等待
+    af.input.click(hit["screenX"], hit["screenY"])   # click immediately after the hit, no extra wait
 except AfError as exc:
     if exc.code != "TIMEOUT":
         raise
-    raise RuntimeError("导出数据 did not appear") from exc
+    raise RuntimeError("Export Data did not appear") from exc
 ```
 
-**稳态监听（1 秒参考循环，像素或 OCR 二选一）：** 匹配到元素不等于界面已经稳定。下面两个例子用
-1 秒一次的采样，把“变化率 > 阈值”当作“还在变化”，连续 `stable_for` 次变化率不超过阈值才返回；
-**只选一种监听方式（像素或 OCR）**，不要在同一个区域同时开两个循环——重复截图/OCR 会增加延迟。
-阈值是参考起点：像素和 OCR 都默认 10%（`max_change=0.10`），按实际噪声/OCR 抖动调整。
-`changeRatio` 为变化像素占截图的比例（灰度差 ≥ `pixel_delta` 的像素）；OCR 文本变化率为
-`1 - SequenceMatcher(previous, current).ratio()`。
+**Steady-state watch (1-second reference loops; choose pixels or OCR, not both):** A matched
+element does not mean the UI has settled. The two examples below sample once per second, treat a
+“change ratio > threshold” as “still changing”, and return only after `stable_for` consecutive
+samples whose change ratio is at or below the threshold; **pick only one watch method (pixels or
+OCR)** and do not run both loops on the same region—repeated screenshots/OCR add latency. The
+threshold is a starting point: pixels and OCR both default to 10% (`max_change=0.10`); tune it to
+the actual noise/OCR jitter. `changeRatio` is the fraction of changed pixels in the screenshot
+(pixels whose grayscale difference is ≥ `pixel_delta`); the OCR text change ratio is
+`1 - SequenceMatcher(previous, current).ratio()`.
 
 ```python
 import time
@@ -240,19 +246,20 @@ def wait_region_text_settled(af, window, rect, *, timeout_ms=30000,
         time.sleep(1)
     raise TimeoutError(f"OCR text did not settle within {timeout_ms} ms")
 
-# 区域稳定后，立即在“同一张截图”上定位并点击，不额外等待。
+# Once the region is settled, locate and click on that same screenshot immediately, with no extra wait.
 shot, text, _ = wait_region_text_settled(
     af, {"hwnd": win["hwnd"]}, rect={"x": 700, "y": 80, "width": 1800, "height": 1300})
-hit = af.ocr.find("导出数据", image=shot["path"],
+hit = af.ocr.find("Export Data", image=shot["path"],
                   origin={"x": shot["x"], "y": shot["y"]})
 if not hit["found"]:
-    raise RuntimeError("导出数据 is not in the settled screenshot")
+    raise RuntimeError("Export Data is not in the settled screenshot")
 af.input.click(hit["screenX"], hit["screenY"])
 ```
 
-`rect` 限定区域能显著降低 OCR 成本；对会瞬时消失的 toast/弹窗，优先用上面的 `watch.wait`
-命中即点击，而不是等它“稳定”。远程 Runtime 下 `watch.wait` 不要传本地 `lambda`；`watch.iter`/
-`watch.start` 的生成器与回调留在本地。更多可复用版本见 `references/function-cookbook.md`。
+Restricting the region with `rect` significantly lowers OCR cost; for transient toasts/popups,
+prefer the `watch.wait` click-on-hit approach above instead of waiting for them to “settle”. Under
+a remote Runtime, do not pass a local `lambda` to `watch.wait`; keep `watch.iter`/`watch.start`
+generators and callbacks local. For more reusable versions see `references/function-cookbook.md`.
 
 ## First contact: discover patterns, then write a page analyzer
 
@@ -262,9 +269,10 @@ When the app or website is unfamiliar, spend a few minutes searching for officia
 step-by-step tutorial before clicking through the UI. A tutorial often gives the intended menu path,
 required account/plan, and known traps (login/cookie, free-plan limits, cleanup). Treat it as a
 hypothesis and verify each step with UIA/OCR/screenshots because UI versions differ. Example: the
-Octoparse help page for “微博热搜榜采集” gives the target URL, the “扩大选区 → 选中全部相似组”
-list-selection path and a login/cookie note; with those in hand, exploration reduces to checking a
-few concrete states. Record useful links/steps in `docs/apps/` for the next run.
+Octoparse help page for “Weibo hot search list collection” gives the target URL, the “Expand
+selection → Select all similar groups” list-selection path and a login/cookie note; with those in
+hand, exploration reduces to checking a few concrete states. Record useful links/steps in
+`docs/apps/` for the next run.
 
 For an unfamiliar app/screen/dialog/state, do not jump from one screenshot to a coordinate:
 
@@ -331,9 +339,10 @@ entry: scripts/<entry>.py
 ---
 ```
 
-Required sections, in this order: `功能`, `环境与依赖`, `脚本清单`, `使用示例`, `输入输出`,
-`安全与权限`, `限制`; each must have content. See [README.md](README.md) for the full standard,
-directory requirements and a copyable template.
+Required sections, in this order: `Features`, `Environment and Dependencies`, `Script List`,
+`Usage Example`, `Input and Output`, `Safety and Permissions`, `Limitations`; each must have
+content. See [README.md](README.md) for the full standard, directory requirements and a copyable
+template.
 
 This skill ships two standard-library scripts. Run them with a subproject path (the script paths
 are relative to this skill's base directory):
@@ -362,7 +371,7 @@ script exists under `scripts/` inside the project. `build_skill.py` validates fi
 - `image.*`, `ocr.*`, `layout.*` return **image-pixel** coordinates (`bbox`, `imageX/imageY`); pass
   `origin` to get `screenX/screenY`. `image.find`/`ocr.find`/`layout.find` return `x/y` aliases.
 - Compose region → locator → action through return values:
-  `shot = af.screen.shot(rect=...)` → `hit = af.ocr.find("确定", image=shot["path"], origin=...)` →
+  `shot = af.screen.shot(rect=...)` → `hit = af.ocr.find("OK", image=shot["path"], origin=...)` →
   `af.input.click(hit["screenX"], hit["screenY"])`. The same applies to `image.find`,
   `template.match`, `layout.find` (prefer `input.click(element=hit)`/`element_id=...`) and
   `observe(...)["elements"]`. Pass OCR `boxes[]`/sampled colors to pure helpers; never recompute.
@@ -379,7 +388,7 @@ contracts, watch context, error handling and cv2 pitfalls.
 
 Separate observation, decision, action and verification. `examples/decision_loop.py` provides
 `run_loop(observe, decide, execute, verify, max_steps=..., max_stuck=...)` returning per-step timing,
-verification, status and errors; an AI agent can replace the rule policy at `decide`. Verify every
+verification, status and errors; an Agent can replace the rule policy at `decide`. Verify every
 action against a fresh observation. `examples/random_game_benchmark.py` (seeded, repeatable) records
 completion rate, state-recognition accuracy, action success rate, latency and failures.
 
@@ -403,7 +412,7 @@ win = af.wait.for_("window", process="your-app.exe", timeout_ms=30000)
 shot = af.screen.shot(hwnd=win["hwnd"], output=r"C:\path\progress.png")
 read = af.ocr.read(shot["path"])
 print(read["text"][:500])
-hit = af.ocr.find("保存", image=shot["path"],
+hit = af.ocr.find("Save", image=shot["path"],
                   origin={"x": shot["x"], "y": shot["y"]})
 af.close()               # detaches only; daemon keeps running for other scripts
 # af.shutdown()          # only when you really want to stop the shared Runtime
@@ -458,7 +467,7 @@ def flatten_controls(nodes):
         yield node
         yield from flatten_controls(node.get("children") or [])
 
-dlg = af.wait.for_("window", title="另存为", timeout_ms=10000)
+dlg = af.wait.for_("window", title="Save As", timeout_ms=10000)
 tree = af.windows.tree(window=dlg, depth=8, max_nodes=1000)
 edits = [c for c in flatten_controls(tree["controls"])
          if c.get("class", "").lower() == "edit" and c.get("visible")]
