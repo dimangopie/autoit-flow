@@ -15,14 +15,13 @@ Skill 随项目一起发行，位于：
 如果 Agent 支持 skill 目录，把 `docs/skills/autoit-flow/` 复制或安装到它的 skill 目录即可
 （在 DSH 项目中通常放到 `.dsh/skills/autoit-flow/`，然后重新加载 skill）。
 Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python 的 Agent**，通常通过一段调用
-`autoit_flow.Runtime` 的 Python 脚本来操作桌面，而不是依赖外部 CLI 或 YAML 流程。
+`autoit_flow.Runtime` 的 Python 脚本来操作桌面。
 
 ## 2. Skill 的核心原则
 
 1. **观察优先，坐标兜底**：窗口/控件、OCR 文本、颜色匹配、模板匹配、YOLO 目标检测与 Agent 视觉优先；
    不要硬编码屏幕坐标。
-2. **用 Python 函数复用**：重复步骤写成 `autoit-flow/automation/` 下的有类型、单职责函数；没有流程引擎，
-   不要使用 `af.flows`、YAML flow pack、`flow.run` 或 `flow.call`。
+2. **用 Python 函数复用**：重复步骤写成 `autoit-flow/automation/` 下的有类型、单职责函数。
 3. **语义参数**：函数输入用 `text`、`color`、`selector`、`rect`、`tolerance`、`occurrence`、
    `timeout_ms` 等语义参数，不传硬编码坐标。
 4. **每次动作后验证**：重新截图 / OCR / 查窗口状态，不要假设操作生效。
@@ -30,8 +29,8 @@ Skill 中的命令示例以 Python API 为主；对于**能直接执行 Python �
    请求用户放行。
 
 术语上，面向用户和 Agent 的**动作（action）** 指一条或多条**指令（command）** 的组合及对应函数
-（例如 `click_text`）；`command` 是 Runtime 的单条底层调用，`handler` 是其实现。保留
-`af.action_names()` 现有名称，不新增或改名为 `command_names()`。
+（例如 `click_text`）；`command` 是 Runtime 的单条底层调用，`handler` 是其实现。
+`af.action_names()` 返回已注册的指令名。
 
 ## 3. Agent 工作循环
 

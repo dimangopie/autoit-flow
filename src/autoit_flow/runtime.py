@@ -66,7 +66,7 @@ class Runtime:
     """An AutoIt Flow runtime.
 
     The runtime object itself owns configuration, the AutoIt executor and
-    traces. There is no daemon process, HTTP server or CLI dependency.
+    traces.
     """
 
     def __init__(self, *, data_dir: str | Path | None = None, autoit_path: str | None = None,

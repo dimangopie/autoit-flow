@@ -1,7 +1,7 @@
 # 02 API 与观察
 
 本章说明 Python Runtime 的命名空间、观察原语与“观察 → 坐标 → 动作”的函数传参写法。
-项目只提供 Python API，没有 CLI；所有调用都在当前 Python 进程内完成，执行经临时 AutoIt 子进程完成。
+所有调用都在当前 Python 进程内完成，执行经临时 AutoIt 子进程完成。
 
 ## 1. 基本约定
 
@@ -16,7 +16,7 @@ with Runtime() as af:
 - 术语约定：面向用户和 Agent 时，**动作（action）** 指一条或多条**指令（command）** 的组合，
   通常对应一个可复用 Python 函数（例如 `click_text` = `find_text` + `input.click`）；
   **指令（command）** 是 Runtime 注册的单条底层能力，**handler** 是该指令的 Python 实现。
-  `af.action_names()` 保留现有名称，返回已注册的指令名。
+  `af.action_names()` 返回已注册的指令名。
 - 每次动作都会写入轨迹；`af.last_trace_id` 保存最近一次 trace id，可用
   `af.traces.recent()`、`af.traces.show(trace_id)` 排查。
 - 路径建议使用绝对路径；坐标和截图均为**物理屏幕像素**。
@@ -84,9 +84,8 @@ with Runtime() as af:
 ```
 
 - 默认且唯一的内置 OCR 引擎是 RapidOCR（`rapidocr_onnxruntime`，随包安装，使用其内置的
-  PP-OCRv4 中英文 ONNX 模型，不依赖 Windows OCR 语言包）；`backend="rapidocr"` 或不传均使用它，
-  `backend="auto"` 作为兼容别名同样使用它。旧的 `backend="windows"` 已移除。
-- `lang` 参数为兼容旧调用保留，RapidOCR 模型会自动处理中英文，当前忽略该参数。
+  PP-OCRv4 中英文 ONNX 模型）；`backend="rapidocr"` 或不传均使用它，`backend="auto"` 等同于 `rapidocr`。
+- `lang` 参数当前被忽略；RapidOCR 模型自动处理中英文。
 - 中文 OCR 常在字间插入空格，匹配会自动忽略空白；`occurrence=N` 选第 N 处。
 - `rect` 限制识别区域；`scale` 为数字或 `"auto"`（小图自动放大，最大边不超过 4096）；
   `grayscale`、`contrast`、`sharpen`、`threshold` 可选。返回的 `lines[]`/`boxes[]` 坐标始终映射回原图。
@@ -159,8 +158,8 @@ with Runtime() as af:
   `input.*` 或 `control.*`）。
 - Chromium/Electron 窗口（`Chrome_WidgetWin*`）的 UIA 往往只有少量节点，也可能卡住；先用
   `depth=2`/较小 `timeoutMs` 做浅层探测，`timedOut=True` 时改用截图 + OCR/layout。对这类窗口，
-  执行器等待超时被限制在 8 秒；超时会返回 `root=None`、`timedOut=True` 的空结果和 `hint`，不再让
-  脚本因 `TIMEOUT` 中断（其他窗口类型仍保留原来的超时异常）。
+  执行器等待超时上限为 8 秒；超时返回 `root=None`、`timedOut=True` 的空结果和 `hint`，
+  其他窗口类型超时仍抛 `TIMEOUT`。
 
 ### 3.5 YOLO 目标检测
 

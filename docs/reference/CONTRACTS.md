@@ -1,8 +1,8 @@
 # AutoIt Flow 实现契约
 
-AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），核心没有 CLI、HTTP daemon 或内部服务端口。
+AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`）。
 可选的常驻热 Runtime 通过 `autoit_flow.remote_daemon` 与 `remotefunc` 按需启动，默认不运行。
-本文件记录模块边界、数据约定与 AutoIt 执行器协议，供开发者和测试维护者参考。规划见 [PLAN.md](../../PLAN.md)。
+本文件记录模块边界、数据约定与 AutoIt 执行器协议，供开发者和测试维护者参考。
 
 ## 1. 目录与职责
 
@@ -74,7 +74,7 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），核心没有 CL
 - Python 客户端在 `<tmpDir>` 下写 `request.json`（UTF-8，无 BOM），调用
   `<autoit.exe> /ErrorStdOut <dispatch.au3> request.json`，等待进程退出后读取 `response.json`，
   并受超时控制（超时会结束进程并返回 `TIMEOUT`）。
-- 单次调用 = 一个 AutoIt 子进程（不维持常驻会话）。请求/响应字段与旧版保持一致：
+- 单次调用 = 一个 AutoIt 子进程（不维持常驻会话）。请求/响应字段：
   `{ id, command, params }` → `{ id, ok, data?, error? }`。
 - 编码统一 UTF-8；日志不得写入 stdout；参数校验失败返回 `USAGE_ERROR`，目标不存在返回
   `TARGET_NOT_FOUND`，执行失败返回 `EXECUTOR_ERROR`。
@@ -92,7 +92,7 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），核心没有 CL
 
 ## 5. 可选热 Runtime（remotefunc）
 
-- 核心库仍是无 daemon 的 Python API。可选模块 `remote.py`/`remote_service.py`/`remote_daemon.py` 提供
+- 可选模块 `remote.py`/`remote_service.py`/`remote_daemon.py` 提供
   `python -m autoit_flow.remote_daemon [--port N] [--data-dir PATH] [--autoit PATH]` 守护进程，在进程内持有
   一个 `Runtime`；必须以交互式桌面会话运行。服务端用 `remotefunc` 的 `@shared` 注册并启动 HTTP 服务器
   （仅 loopback），对外只暴露 `autoit_flow.remote_service.rpc_invoke`。
@@ -117,13 +117,12 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），核心没有 CL
 
 ## 7. 代码复用约定
 
-- 库本身不提供流程引擎、YAML/JSON flow pack、`Runtime.flows` 或 `flow.*` 动作。
 - 重复操作由使用方写成 Python 函数/模块（建议放在主项目的固定子项目目录
   `autoit-flow/automation/`，模板、脚本、文档分别放在 `autoit-flow/templates/`、
   `autoit-flow/scripts/`、`autoit-flow/docs/`），规范见
   [Agent skill](../skills/autoit-flow/SKILL.md) 与 `examples/reusable_functions.py`：
   单职责、`af: Runtime` 首参、语义参数、超时重试、结构化返回、组合复用。
-- 函数之间只通过参数与返回值传递数据，不提供隐式数据链或独立运行器。
+- 函数之间只通过参数与返回值传递数据。
 
 ## 8. 测试与构建
 
@@ -131,5 +130,4 @@ AutoIt Flow 是对外的 **Python API 库**（`autoit_flow`），核心没有 CL
   （`au3/**/*.au3` 与 `resources/**/*` 随包分发）。
 - 测试：`$env:PYTHONPATH="src"; python -m unittest discover -s tests/python -v`。
   未安装 `remotefunc` 时，依赖真实 `remotefunc` 服务端的测试自动跳过；客户端协议测试不依赖它。
-- 真实桌面验证需在交互式 Windows 会话中运行，并允许用测试脚本启动/关闭目标应用；
-  历史测试报告见 [测试报告](../testing/TEST-REPORT.md)。
+- 真实桌面验证需在交互式 Windows 会话中运行，并允许用测试脚本启动/关闭目标应用。

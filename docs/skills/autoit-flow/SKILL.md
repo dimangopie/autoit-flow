@@ -6,8 +6,8 @@ description: Drive and automate the Windows desktop from Python with AutoIt Flow
 # AutoIt Flow — Agent Playbook
 
 AutoIt Flow is a **Python API library** for Windows desktop automation. A `Runtime` owns config, the
-AutoIt executor, OCR/YOLO engines, the layout element registry and traces. There is **no flow engine**:
-reuse comes from ordinary Python functions/modules you write, import and test. Use it when you must
+AutoIt executor, OCR/YOLO engines, the layout element registry and traces. Reuse comes from
+ordinary Python functions/modules you write, import and test. Use it when you must
 **operate a GUI**, not when you can call an API directly.
 
 **Terminology:** an **action (动作)** is a reusable Python function composed of **commands (指令)**
@@ -177,7 +177,7 @@ win = af.wait.for_("window", title="YourApp", timeout_ms=30000)
 try:
     hit = af.watch.wait("ocr", text="导出数据",
                         window={"hwnd": win["hwnd"]}, timeout_ms=30000)["value"]
-    af.input.click(hit["screenX"], hit["screenY"])   # 命中后立即点击，不再 sleep
+    af.input.click(hit["screenX"], hit["screenY"])   # 命中后立即点击，不额外等待
 except AfError as exc:
     if exc.code != "TIMEOUT":
         raise
@@ -240,7 +240,7 @@ def wait_region_text_settled(af, window, rect, *, timeout_ms=30000,
         time.sleep(1)
     raise TimeoutError(f"OCR text did not settle within {timeout_ms} ms")
 
-# 区域稳定后，立即在“同一张截图”上定位并点击，命中后不再 sleep。
+# 区域稳定后，立即在“同一张截图”上定位并点击，不额外等待。
 shot, text, _ = wait_region_text_settled(
     af, {"hwnd": win["hwnd"]}, rect={"x": 700, "y": 80, "width": 1800, "height": 1300})
 hit = af.ocr.find("导出数据", image=shot["path"],

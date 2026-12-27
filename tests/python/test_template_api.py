@@ -175,7 +175,7 @@ class OCRPreprocessTests(unittest.TestCase):
                          (1065.0, 2015.0))
         self.assertEqual(hit["matches"][1]["origin"], {"x": 1000.0, "y": 2000.0})
 
-    def test_windows_backend_is_removed(self):
+    def test_windows_backend_is_rejected(self):
         with self.assertRaises(Exception) as cm:
             ocr_module.read_image_text(str(self.image), backend="windows")
         self.assertEqual(getattr(cm.exception, "code", None), "USAGE_ERROR")

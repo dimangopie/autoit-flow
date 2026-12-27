@@ -1,4 +1,4 @@
-"""Runtime surface tests: configuration, traces, and absence of a flow engine."""
+"""Runtime surface tests: configuration and traces."""
 
 from __future__ import annotations
 

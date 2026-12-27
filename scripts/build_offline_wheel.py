@@ -375,7 +375,7 @@ def main() -> int:
     print("build Python:", build_python)
     output = Path(args.output_dir).resolve()
     # Keep the staging prefix short so deeply nested vendored files stay
-    # below Windows' legacy MAX_PATH limit during setuptools builds.
+    # below Windows' MAX_PATH limit during setuptools builds.
     work = Path(tempfile.mkdtemp(prefix="afw-"))
 
     standard_project = work / "standard-project"

@@ -1,14 +1,13 @@
 # 03 代码与函数复用
 
-AutoIt Flow **不提供流程引擎**：没有 YAML/JSON flow pack，也没有 `af.flows`、`flow.run` 或 `flow.call`。
-重复的操作应沉淀为普通的 **Python 代码/函数**，由 Agent 按 skill 规范编写、导入和组合。
+AutoIt Flow 通过普通的 Python 代码/函数实现复用：重复操作沉淀为由 Agent 按 skill 规范编写、导入和组合的函数。
 面向用户和 Agent 时，**动作（action）** 指一组**指令（command）** 组合成、对应可复用函数的能力
-（如 `click_text`）；`command` 是单条底层调用，`handler` 是其实现。保留 `af.action_names()` 名称。
+（如 `click_text`）；`command` 是单条底层调用，`handler` 是其实现。`af.action_names()` 返回已注册的指令名。
 
-## 1. 为什么要用函数而不是流程 DSL
+## 1. 为什么用函数
 
-- Python 有类型检查、IDE 补全、单元测试、条件/循环/异常处理，表达复杂逻辑和函数组合比 YAML 更自然。
-- 函数可以直接被脚本、测试和 Agent 复用，无需额外的 manifest/模板/执行引擎。
+- Python 有类型检查、IDE 补全、单元测试、条件/循环/异常处理，适合表达复杂逻辑和函数组合。
+- 函数可以直接被脚本、测试和 Agent 复用。
 - 调试信息、中间结果和截图都是普通 Python 对象，配合 `af.traces` 可追溯。
 
 ## 2. 推荐结构

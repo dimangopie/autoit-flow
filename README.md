@@ -2,7 +2,7 @@
 
 让 AI / Python 程序通过 **结构化观察 + 受控原子动作 + 可复用 Python 代码** 可靠地操作 Windows 桌面。
 
-这是一个 **Python API 库**，核心不提供 CLI，也没有 YAML 流程引擎（可选的热 Runtime 守护入口 `python -m autoit_flow.remote_daemon` 除外）。`Runtime` 对象直接持有配置、AutoIt 执行器与轨迹；重复操作写成规范的 Python 函数/模块，通过函数参数与返回值传递数据来复用。
+这是一个 **Python API 库**。`Runtime` 对象直接持有配置、AutoIt 执行器与轨迹；重复操作写成规范的 Python 函数/模块，通过函数参数与返回值传递数据来复用。
 
 ## 使用说明
 
@@ -18,8 +18,6 @@
 - [示例函数](examples/reusable_functions.py)：可直接复制的定位/点击 helper
 - [动作函数模板](examples/action_template.py)：用 `watch.wait` 等待状态、避免固定 sleep 的 action 模板
 - [实现契约](docs/reference/CONTRACTS.md)：模块接口与协议（开发者参考）
-- [测试报告](docs/testing/TEST-REPORT.md)：真实场景验证记录
-- [项目规划](PLAN.md)
 
 ## 最快上手
 
@@ -70,8 +68,7 @@ python scripts\build_offline_wheel.py
 - 模板匹配支持多尺度 FFT 归一化互相关、阈值/IoU NMS、`rect` 搜索区域和 `origin` 屏幕坐标映射；
   可用 `af.template.capture(...)` 从截图中裁剪保存模板，再用 `af.template.match(...)` 定位。
 - OCR 默认使用随包模型 RapidOCR（PaddleOCR PP-OCRv4 ONNX，`rapidocr_onnxruntime`，中英文），
-  支持选区裁剪、放大、灰度、对比度、锐化和二值化预处理，返回坐标始终映射回原图；
-  不再依赖 Windows OCR 语言包或 PowerShell 脚本。
+  支持选区裁剪、放大、灰度、对比度、锐化和二值化预处理，返回坐标始终映射回原图。
 - 默认检测模型为 YOLO11n（ONNX Runtime，COCO 80 类），没有模型时首次 `detect.find` 自动下载并校验到数据目录 `models/`。
 - `af.layout.analyze/find` 在 RapidOCR 之上复用几何启发式，输出窗口/面板、`button`/`iconButton`/`input`/`label`/`text`
   元素及其关联标签、元素 ID 与屏幕坐标（不新增依赖、不需要 Tesseract）；`observe(with_ocr=True, with_layout=True)`
@@ -90,5 +87,4 @@ python scripts\build_offline_wheel.py
   `examples/random_game_benchmark.py` 可运行可复现的随机多局基准，记录完成率、状态识别准确率、
   动作成功率、延迟与失败明细。
 重复操作通过 `automation/` 下的 Python 函数复用（见 `examples/reusable_functions.py` 与 Agent skill）。
-流程引擎已移除，函数之间仅通过参数与返回值传递数据。
 Web 配置、MCP 接入和开放词表描述检测暂未实现。

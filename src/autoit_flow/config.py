@@ -173,8 +173,7 @@ def load_config(data_dir: str | Path | None = None) -> dict[str, Any]:
                       hint="Fix or delete the config.json file.") from exc
     if not isinstance(raw, dict):
         raise AfError("CONFIG_ERROR", "Config file must contain a JSON object")
-    # Older releases had a daemon process and persisted daemonPort; the
-    # library-only runtime no longer starts a server, so ignore that legacy key.
+    # The library-only runtime does not use daemon settings.
     raw.pop("daemonPort", None)
     merged = deep_merge(default_config(), raw)
     return _validate_config(merged)

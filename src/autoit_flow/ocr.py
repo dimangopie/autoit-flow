@@ -145,8 +145,8 @@ def read_image_text(image: str | Path, lang: str | None = None, *, backend: str 
 
     Coordinates in returned lines/boxes always refer to the original full image.
     The OCR engine is the bundled RapidOCR (PaddleOCR PP-OCRv4 ONNX) model.
-    ``backend`` is "rapidocr" (default) or "auto" (legacy alias); ``lang`` is
-    accepted for API compatibility and ignored by the model backend.
+    ``backend`` is "rapidocr" (default) or "auto" (alias); ``lang`` is accepted
+    and ignored by the model backend.
     """
     image = str(image)
     if not image or not Path(image).exists():
@@ -155,7 +155,7 @@ def read_image_text(image: str | Path, lang: str | None = None, *, backend: str 
     selected = (backend or _DEFAULT_BACKEND).strip().lower()
     if selected not in ("rapidocr", "auto"):
         raise AfError("USAGE_ERROR", 'backend must be "rapidocr" or "auto"',
-                      hint='Use the default backend or backend="rapidocr"; the Windows OCR backend was removed.')
+                      hint='Use backend="rapidocr" (or backend="auto").')
     try:
         contrast_value = float(contrast)
     except (TypeError, ValueError) as exc:

@@ -43,7 +43,7 @@ wheel 已随包携带 Microsoft Visual C++ 2015-2022 x64 运行库（vcruntime14
 python -m pip install --no-index --no-deps dist\autoit_flow-<version>+offline-cp310-cp310-win_amd64.whl
 ```
 
-安装完成后可直接使用，不再需要首次运行下载模型，也不需要目标机器预装 AutoIt。
+安装完成后可直接使用；模型、AutoIt 与运行库均已随包提供。
 需要重新构建时运行：
 
 ```powershell
