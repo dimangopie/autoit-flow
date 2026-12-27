@@ -15,11 +15,12 @@ AutoIt Flow 是一个 Python 库，为 Agent 提供 Windows 桌面上的**结构
 
 | 方式 | 环境要求 | 对系统的影响 |
 | --- | --- | --- |
-| 便携包 | Windows 10/11 x64；不需要 Python，也不需要联网 | 程序文件与运行时数据都留在解压后的文件夹中；删除该文件夹即可移除它们。 |
-| 离线 wheel | Windows 10/11 x64；Python 3.10 x64 | 把 `autoit_flow` 安装到所选的 Python 环境；依赖已经内置在该包内。不需要联网。 |
-| 标准 wheel | Windows 10/11 x64；Python 3.10–3.12 | 把 `autoit_flow` 及其单独安装的依赖加入所选的 Python 环境。 |
+| 便携包 | Windows 10/11 x64；AutoIt v3 已内置；不需要 Python，也不需要联网 | 程序文件与运行时数据都留在解压后的文件夹中；删除该文件夹即可移除它们。 |
+| 离线 wheel | Windows 10/11 x64；Python 3.10 x64；AutoIt v3 已内置 | 把 `autoit_flow` 安装到所选的 Python 环境；依赖已经内置在该包内。不需要联网。 |
+| 标准 wheel | Windows 10/11 x64；Python 3.10–3.12；AutoIt v3 已内置 | 把 `autoit_flow` 及其单独安装的依赖加入所选的 Python 环境。 |
 
-- **没有系统级安装项。** 不写入注册表，不安装 Windows 服务，不添加启动项，也不修改 PATH。AutoIt、VC++ 运行库 DLL 和 YOLO11n 模型已经随包提供，无需另行安装。
+- **AutoIt v3 依赖。** 桌面操作依赖 AutoIt v3（`AutoIt3.exe` 与标准 `Include\` UDF）。当前发布包内置 AutoIt 3.3.18；它不会安装到系统全局，也不需要单独安装 AutoIt。若要改用已有的 AutoIt 安装，可设置 `AF_AUTOIT` 或 `config.autoItPath`。
+- **没有系统级安装项。** 不写入注册表，不安装 Windows 服务，不添加启动项，也不修改 PATH。VC++ 运行库 DLL 和 YOLO11n 模型也已经随包提供，无需另行安装。
 - **运行时数据。** wheel 默认使用 `%APPDATA%\autoit-flow\`（可用 `AF_HOME` 覆盖），其中包含 `config.json`、`traces/`、`templates/`、`models/`、`screenshots/`、`logs/` 和 `tmp/`。便携包默认使用其文件夹内的 `data\`。截图、轨迹和日志会在这里累积。
 - **进程与内存。** AutoIt 子进程在每次调用结束后退出；除非你主动启动可选的热 Runtime，否则不会有 AutoIt Flow 进程常驻。OCR 与 YOLO 模型在使用时加载到内存；热 Runtime 会一直保留模型直到停止，并且只监听回环地址。
 - **网络。** 便携包和离线 wheel 不需要联网。标准 wheel 通过 pip 安装；随包的 YOLO11n 模型无需下载。

@@ -15,11 +15,12 @@ AutoIt Flow is a Python library that gives an Agent **structured observation and
 
 | Option | Requirements | Footprint |
 | --- | --- | --- |
-| Portable package | Windows 10/11 x64; no Python or network needed | Program files and runtime data stay inside the extracted folder; delete the folder to remove them. |
-| Offline wheel | Windows 10/11 x64; Python 3.10 x64 | Adds `autoit_flow` to the chosen Python environment; its dependencies are vendored inside the package. No network needed. |
-| Standard wheel | Windows 10/11 x64; Python 3.10–3.12 | Adds `autoit_flow` and its separately installed dependencies to the chosen Python environment. |
+| Portable package | Windows 10/11 x64; AutoIt v3 bundled; no Python or network needed | Program files and runtime data stay inside the extracted folder; delete the folder to remove them. |
+| Offline wheel | Windows 10/11 x64; Python 3.10 x64; AutoIt v3 bundled | Adds `autoit_flow` to the chosen Python environment; its dependencies are vendored inside the package. No network needed. |
+| Standard wheel | Windows 10/11 x64; Python 3.10–3.12; AutoIt v3 bundled | Adds `autoit_flow` and its separately installed dependencies to the chosen Python environment. |
 
-- **No system-level installation.** AutoIt Flow does not write registry entries, install Windows services, add startup entries, or change PATH. AutoIt, the VC++ runtime DLLs, and the YOLO11n model are bundled; no separate installation is needed.
+- **AutoIt v3 dependency.** Desktop execution requires AutoIt v3 (`AutoIt3.exe` and the standard `Include\` UDFs). Release packages bundle AutoIt 3.3.18; it is not installed system-wide, and no separate AutoIt installation is required. To use an existing AutoIt installation instead, set `AF_AUTOIT` or `config.autoItPath`.
+- **No system-level installation.** AutoIt Flow does not write registry entries, install Windows services, add startup entries, or change PATH. The VC++ runtime DLLs and the YOLO11n model are also bundled; no separate installation is needed.
 - **Runtime data.** The wheels use `%APPDATA%\autoit-flow\` by default (`AF_HOME` overrides it) for `config.json`, `traces/`, `templates/`, `models/`, `screenshots/`, `logs/`, and `tmp/`. The portable package uses `data\` inside its folder by default. Screenshots, traces, and logs accumulate there.
 - **Processes and memory.** AutoIt subprocesses end when each call finishes; no AutoIt Flow process stays resident unless you start the optional hot Runtime. OCR and YOLO models load into memory when used; the hot Runtime keeps them loaded until stopped and listens only on loopback.
 - **Network.** The portable package and offline wheel need no network. The standard wheel is installed with pip; its bundled YOLO11n model is used without a download.
