@@ -13,13 +13,13 @@ AutoIt Flow is a Python library that gives an Agent **structured observation and
 
 ## Environment and footprint 🌍
 
-| Option | Eco label | Requirements | Footprint |
+| Option | Cost | Requirements | Footprint |
 | --- | --- | --- | --- |
 | Portable package | 🌱 Zero carbon emissions | Windows 10/11 x64; AutoIt v3 bundled; no Python or network needed | Program files and runtime data stay inside the extracted folder; delete the folder to remove them. |
 | Offline wheel | ♻️ Carbon cycle | Windows 10/11 x64; Python 3.10 x64; AutoIt v3 bundled | Adds `autoit_flow` to the chosen Python environment; its dependencies are vendored inside the package. No network needed. |
 | Standard wheel | 🏭 High-pollution heavy industry | Windows 10/11 x64; Python 3.10–3.12; AutoIt v3 bundled | Adds `autoit_flow` and its separately installed dependencies to the chosen Python environment. |
 
-*The eco labels are a playful take on “footprint”, not a carbon measurement.*
+*These costs are a playful take on “footprint”, not a carbon measurement.*
 
 - **AutoIt v3 dependency.** Desktop execution requires AutoIt v3 (`AutoIt3.exe` and the standard `Include\` UDFs). Release packages bundle AutoIt 3.3.18; it is not installed system-wide, and no separate AutoIt installation is required. To use an existing AutoIt installation instead, set `AF_AUTOIT` or `config.autoItPath`.
 - **🌿 No system-level installation.** AutoIt Flow does not write registry entries, install Windows services, add startup entries, or change PATH. The VC++ runtime DLLs and the YOLO11n model are also bundled; no separate installation is needed.

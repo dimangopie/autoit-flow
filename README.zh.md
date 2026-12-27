@@ -13,13 +13,13 @@ AutoIt Flow 是一个 Python 库，为 Agent 提供 Windows 桌面上的**结构
 
 ## 环境与足迹 🌍
 
-| 方式 | 环保标签 | 环境要求 | 对系统的影响 |
+| 方式 | 代价 | 环境要求 | 对系统的影响 |
 | --- | --- | --- | --- |
 | 便携包 | 🌱 零碳排放 | Windows 10/11 x64；AutoIt v3 已内置；不需要 Python，也不需要联网 | 程序文件与运行时数据都留在解压后的文件夹中；删除该文件夹即可移除它们。 |
 | 离线 wheel | ♻️ 碳循环 | Windows 10/11 x64；Python 3.10 x64；AutoIt v3 已内置 | 把 `autoit_flow` 安装到所选的 Python 环境；依赖已经内置在该包内。不需要联网。 |
 | 标准 wheel | 🏭 高污染重工业 | Windows 10/11 x64；Python 3.10–3.12；AutoIt v3 已内置 | 把 `autoit_flow` 及其单独安装的依赖加入所选的 Python 环境。 |
 
-*环保标签只是对“足迹”一词的玩笑，不是碳排放测算。*
+*这些“代价”只是对“足迹”一词的玩笑，不是碳排放测算。*
 
 - **AutoIt v3 依赖。** 桌面操作依赖 AutoIt v3（`AutoIt3.exe` 与标准 `Include\` UDF）。当前发布包内置 AutoIt 3.3.18；它不会安装到系统全局，也不需要单独安装 AutoIt。若要改用已有的 AutoIt 安装，可设置 `AF_AUTOIT` 或 `config.autoItPath`。
 - **🌿 没有系统级安装项。** 不写入注册表，不安装 Windows 服务，不添加启动项，也不修改 PATH。VC++ 运行库 DLL 和 YOLO11n 模型也已经随包提供，无需另行安装。
