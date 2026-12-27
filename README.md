@@ -8,23 +8,25 @@ AutoIt Flow is a Python library that gives an Agent **structured observation and
 
 ## Deployment and use
 
-- **Offline packages for easy deployment.** Release artifacts include a portable package (`autoit-flow-portable-<version>-win64.zip`) and an offline wheel. Use the portable package for a self-contained folder; use the offline wheel when you already have Python 3.10 x64. Both work without network access.
+- **🌱 Offline packages for easy deployment.** Release artifacts include a portable package (`autoit-flow-portable-<version>-win64.zip`) and an offline wheel. Use the portable package for a self-contained folder; use the offline wheel when you already have Python 3.10 x64. Both work without network access.
 - **A bundled Agent skill.** The `autoit-flow` Agent skill is a practical playbook for your Agent: it explains how to observe first, verify actions, write reusable functions, and respect permission boundaries. Give it to an Agent that supports skill folders, or point it at the bundled `SKILL.md`. The skill is documentation; it does not install or run anything by itself.
 
-## Environment and footprint
+## Environment and footprint 🌍
 
-| Option | Requirements | Footprint |
-| --- | --- | --- |
-| Portable package | Windows 10/11 x64; AutoIt v3 bundled; no Python or network needed | Program files and runtime data stay inside the extracted folder; delete the folder to remove them. |
-| Offline wheel | Windows 10/11 x64; Python 3.10 x64; AutoIt v3 bundled | Adds `autoit_flow` to the chosen Python environment; its dependencies are vendored inside the package. No network needed. |
-| Standard wheel | Windows 10/11 x64; Python 3.10–3.12; AutoIt v3 bundled | Adds `autoit_flow` and its separately installed dependencies to the chosen Python environment. |
+| Option | Eco label | Requirements | Footprint |
+| --- | --- | --- | --- |
+| Portable package | 🌱 Zero carbon emissions | Windows 10/11 x64; AutoIt v3 bundled; no Python or network needed | Program files and runtime data stay inside the extracted folder; delete the folder to remove them. |
+| Offline wheel | ♻️ Carbon cycle | Windows 10/11 x64; Python 3.10 x64; AutoIt v3 bundled | Adds `autoit_flow` to the chosen Python environment; its dependencies are vendored inside the package. No network needed. |
+| Standard wheel | 🏭 High-pollution heavy industry | Windows 10/11 x64; Python 3.10–3.12; AutoIt v3 bundled | Adds `autoit_flow` and its separately installed dependencies to the chosen Python environment. |
+
+*The eco labels are a playful take on “footprint”, not a carbon measurement.*
 
 - **AutoIt v3 dependency.** Desktop execution requires AutoIt v3 (`AutoIt3.exe` and the standard `Include\` UDFs). Release packages bundle AutoIt 3.3.18; it is not installed system-wide, and no separate AutoIt installation is required. To use an existing AutoIt installation instead, set `AF_AUTOIT` or `config.autoItPath`.
-- **No system-level installation.** AutoIt Flow does not write registry entries, install Windows services, add startup entries, or change PATH. The VC++ runtime DLLs and the YOLO11n model are also bundled; no separate installation is needed.
+- **🌿 No system-level installation.** AutoIt Flow does not write registry entries, install Windows services, add startup entries, or change PATH. The VC++ runtime DLLs and the YOLO11n model are also bundled; no separate installation is needed.
 - **Runtime data.** The wheels use `%APPDATA%\autoit-flow\` by default (`AF_HOME` overrides it) for `config.json`, `traces/`, `templates/`, `models/`, `screenshots/`, `logs/`, and `tmp/`. The portable package uses `data\` inside its folder by default. Screenshots, traces, and logs accumulate there.
 - **Processes and memory.** AutoIt subprocesses end when each call finishes; no AutoIt Flow process stays resident unless you start the optional hot Runtime. OCR and YOLO models load into memory when used; the hot Runtime keeps them loaded until stopped and listens only on loopback.
 - **Network.** The portable package and offline wheel need no network. The standard wheel is installed with pip; its bundled YOLO11n model is used without a download.
-- **Cleanup.** For the portable package, stop the hot Runtime if you started it, then delete the extracted folder. For wheels, run `pip uninstall autoit-flow`; the offline wheel removes its vendored dependencies with it, while the standard wheel leaves its separately installed dependencies behind. Delete the data directory to remove runtime data.
+- **♻️ Cleanup.** For the portable package, stop the hot Runtime if you started it, then delete the extracted folder. For wheels, run `pip uninstall autoit-flow`; the offline wheel removes its vendored dependencies with it, while the standard wheel leaves its separately installed dependencies behind. Delete the data directory to remove runtime data.
 
 ## Documentation
 
