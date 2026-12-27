@@ -24,7 +24,7 @@ installation is required.
 - `autoit\AutoIt3.exe` and `autoit\Include\`: the AutoIt v3 interpreter and standard UDF library
 - `data\models\yolo11n.onnx`: bundled YOLO model
 - `skill\autoit-flow\`: the Agent skill (`SKILL.md` and reference manuals)
-- `docs\`, `README.md`: complete offline documentation
+- `docs\`, `README.md`, `README.zh.md`: complete offline documentation (English, with a Chinese root README)
 - `examples\`: decision-loop, randomized-test and reusable-function examples
 - `wheel\`: the Windows x64 wheel for this project
 

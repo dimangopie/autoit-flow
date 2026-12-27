@@ -107,6 +107,7 @@ New-Item -ItemType Directory -Force (Join-Path $stage "skill") | Out-Null
 Copy-Item -Recurse (Join-Path $root "docs\skills\autoit-flow") (Join-Path $stage "skill\autoit-flow")
 Copy-Item -Recurse (Join-Path $root "docs") (Join-Path $stage "docs")
 Copy-Item (Join-Path $root "README.md") (Join-Path $stage "README.md")
+Copy-Item (Join-Path $root "README.zh.md") (Join-Path $stage "README.zh.md")
 New-Item -ItemType Directory -Force (Join-Path $stage "examples") | Out-Null
 Get-ChildItem (Join-Path $root "examples") -File | Copy-Item -Destination (Join-Path $stage "examples")
 New-Item -ItemType Directory -Force (Join-Path $stage "wheel") | Out-Null
