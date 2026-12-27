@@ -93,7 +93,8 @@ with Runtime() as af:
 
 - `Runtime()` creates the AutoIt executor on demand; exiting the `with` block shuts it down and leaves no background service.
 - `windows.list(visible_only=True)` returns visible windows (title, process, position, size).
-- `screen.shot()` returns the PNG path and the screenshot's origin on screen (`x,y`); all coordinates are physical pixels (typically 1.5x at 150% DPI).
+- `screen.shot()` returns the PNG path, its origin on screen (`x,y`), and `dpi`; all coordinates are physical pixels (typically 1.5x at 150% DPI).
+  A full-screen capture has origin `(0,0)`, so image pixels can be passed directly to `input.*`; for a window/region capture, add `shot["x"]`/`shot["y"]` or use the locator's `screenX/screenY`. To check calibration, move to a target and compare with `af.cursor.position()`; raw Win32 `GetCursorPos` from a DPI-unaware Python process can be virtualized.
 - `image.info` reads image dimensions; `ocr.read` recognizes Chinese and English text with the bundled RapidOCR model, and returns a normal result even when there is no text.
 - `detect.find` performs object detection with local YOLO11n (ONNX Runtime, 80 COCO classes); on the first call, if there is no model under `models/`, it automatically downloads
   weights of about 10.9 MB and verifies them, then reuses the local cache. The default model is not good at recognizing generic UI buttons; prefer the control tree, OCR, and color for buttons/text.
@@ -114,6 +115,8 @@ with Runtime() as af:
     if hit["found"]:
         af.input.click(hit["screenX"], hit["screenY"])
 ```
+
+`af.windows.activate(...)` handles the foreground-lock fallbacks and returns the refreshed window record; use it instead of adding a custom Win32 wrapper. `af.input.click(..., window=...)` and `af.input.scroll(..., window=...)` can activate as part of the action.
 
 For repeated use, wrap "screenshot → locate → click" into functions: the locate function returns the hit result, and the caller passes it as an argument to the click function (see `examples/reusable_functions.py` for a complete example):
 

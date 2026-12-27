@@ -87,6 +87,15 @@ Func _CmdWindowInfo($p)
 	_Ok(_WindowInfo($h))
 EndFunc
 
+Func _WaitForeground($h, $iTimeoutMs = 500)
+	Local $t0 = TimerInit()
+	While TimerDiff($t0) < $iTimeoutMs
+		If _GetForeground() = $h Then Return True
+		Sleep(20)
+	WEnd
+	Return (_GetForeground() = $h)
+EndFunc
+
 ; Best-effort foreground activation that works around the Windows foreground
 ; lock for processes that did not start the target (executor is spawned fresh
 ; per command). Tries WinActivate, then an ALT-key unlock, then thread-input
@@ -120,10 +129,10 @@ Func _ForceWindowForeground($h)
 	DllCall("user32.dll", "bool", "BringWindowToTop", "hwnd", $h)
 	DllCall("user32.dll", "bool", "SetForegroundWindow", "hwnd", $h)
 	DllCall("user32.dll", "hwnd", "SetActiveWindow", "hwnd", $h)
+	DllCall("user32.dll", "hwnd", "SetFocus", "hwnd", $h)
 	If $iTargetTid <> 0 Then DllCall("user32.dll", "bool", "AttachThreadInput", "dword", $iSelfTid, "dword", $iTargetTid, "bool", False)
 	If $iFGTid <> 0 Then DllCall("user32.dll", "bool", "AttachThreadInput", "dword", $iSelfTid, "dword", $iFGTid, "bool", False)
-	Sleep(50)
-	Return (_GetForeground() = $h)
+	Return _WaitForeground($h, 700)
 EndFunc
 
 Func _CmdWindowActivate($p)
@@ -134,12 +143,11 @@ Func _CmdWindowActivate($p)
 		Sleep(80)
 	EndIf
 	If Not _ForceWindowForeground($h) Then
-		_Fail("EXECUTOR_ERROR", "could not bring window to the foreground (hwnd " & Number($h) & ")")
+		Local $hForeground = _GetForeground()
+		_Fail("EXECUTOR_ERROR", "could not bring window to the foreground (target hwnd " & Number($h) & "; foreground hwnd " & Number($hForeground) & ")")
 		Return
 	EndIf
-	Local $d = _NewDict()
-	$d.Item("hwnd") = Number($h)
-	_Ok($d)
+	_Ok(_WindowInfo($h))
 EndFunc
 
 Func _CmdWindowClose($p)

@@ -30,7 +30,7 @@ with Runtime() as af:
 | `windows` | `af.windows.list(visible_only=True)` / `af.windows.activate(process="notepad.exe")` | List, activate, move, and maximize windows; inspect control trees |
 | `uia` | `af.uia.query(process="notepad.exe", view="control", max_depth=6)` | Read-only UI Automation control query |
 | `screen` | `af.screen.shot()` / `af.screen.shot(rect={"x": 0, "y": 0, "width": 800, "height": 600})` | Full-screen or region screenshot |
-| `input` | `af.input.click(500, 300)` / `af.input.key("ctrl+s")` / `af.input.type("hello")` | Mouse, keyboard, text, drag, and continuous strokes |
+| `input` | `af.input.click(500, 300)` / `af.input.scroll("down", 3)` / `af.input.key("ctrl+s")` / `af.input.type("hello")` | Mouse, mouse wheel, keyboard, text, drag, and continuous strokes |
 | `process` | `af.process.start("steam.exe", args=["-applaunch", "1483870"])` | Requires L2 allowlist approval |
 | `wait` | `af.wait.for_("window", process="notepad.exe", timeout_ms=10000)` | Wait for window/file/process state |
 | `watch` | `af.watch.wait("ocr", text="Start", where=lambda r: r["found"], window=...)` | Monitor changes, wait for conditions, system events, and background callbacks |
@@ -245,7 +245,7 @@ Wrapping these two pieces into reusable functions is all that is needed: a locat
 `find_color` / `click_color`, `find_text` / `click_text`, and `find_detection` provided by `examples/reusable_functions.py`;
 functions under `autoit-flow/automation/` should use semantic parameters and be composed through parameters and return values.
 
-### 3.7 Drag, continuous strokes, and multi-monitor coordinates
+### 3.7 Drag, continuous strokes, mouse wheel, and multi-monitor coordinates
 
 ```python
 with Runtime() as af:
@@ -259,6 +259,9 @@ with Runtime() as af:
         steps=120,
     )
 
+    # Mouse wheel: 3 notches down at a screen position; optionally activate a window first
+    af.input.scroll("down", 3, x=1200, y=800, window={"process": "your-app.exe"})
+
     # Multiple monitors: use physical screen coordinates directly; secondary screens may be at negative y or to the right of the primary screen
     info = af.screen.info()
     print(info["monitors"])          # [{index, x, y, width, height, primary}, ...]
@@ -270,6 +273,12 @@ with Runtime() as af:
 - `stroke(points, duration_ms=None, speed=None, steps=None, button="left", mods=None)`:
   `points` requires at least two points (`{x,y}`, `[x,y]`, or `"x,y"`); holds the mouse button and moves uniformly along the polyline without releasing it;
   on completion it returns `pointCount`, `durationMs`, `steps`, `button`, `start`, and `end`.
+- `scroll(direction="down", steps=1, x=None, y=None, mods=None, window=None)`:
+  `direction` is `up`, `down`, `left`, or `right`; `steps` is a positive integer number of wheel notches (one notch is 120 units).
+  If `x`/`y` are given, the pointer moves there first; otherwise scrolling happens at the current pointer.
+  A `window`/selector activates that window first, and `mods` (for example `"ctrl"` or `"shift"`) are held during the wheel events.
+  The return value includes `direction`, `steps`, `delta` (total signed delta), `horizontal`, and the pointer `x`/`y`.
+  Verify the resulting UI state; a wheel event is not guaranteed to have reached the intended scroll position.
 - Both drawing methods support the speed parameter `speed` (physical pixels/second), converting travel time from the total path length;
   `speed` and `duration_ms` are mutually exclusive, and passing both raises `USAGE_ERROR`. `steps` is the number of interpolation steps (default about `duration_ms/8`,
   minimum 20, maximum 2000); higher `speed` means shorter duration. The actual `durationMs` in the return value is the movement interpolation duration and excludes
@@ -497,9 +506,34 @@ af.shutdown()                       # stops the daemon; af.close() only disconne
 - Dependencies and security: `remotefunc` (MIT, pure Python) is installed with the package and is also bundled in the offline wheel; if the dependency is stripped from the environment,
   the server reports `DEPENDENCY_ERROR` and suggests installing it. The `remotefunc` server listens only on loopback, but the protocol supports pickle
   fallback and has no authentication — use it only in a trusted local environment, and do not expose the port to untrusted networks.
-- Integrity: `input.click/move/key/type` pre-checks the integrity of the target window and the Runtime, raising `UIPI_BLOCKED` when the target is higher;
+- Integrity: `input.click/move/scroll/key/type` pre-checks the integrity of the target window and the Runtime, raising `UIPI_BLOCKED` when the target is higher;
   normal applications require the daemon to be started from a normal (Medium or higher) interactive desktop session. A shell forced down to Low by a sandbox or
   launcher cannot drive Medium windows, and starting the daemon in that shell does not solve it.
+
+### 3.12 Window activation and coordinate calibration
+
+- `af.windows.activate(...)` already handles the Windows foreground lock. The executor tries `WinActivate`,
+  an ALT-key unlock, and `AttachThreadInput` + `BringWindowToTop`/`SetForegroundWindow`/`SetFocus`.
+  A custom Win32 activation wrapper is not needed. The call returns `{hwnd, active, window}` with a refreshed
+  window record whose `active` is the post-activation state. If the window still cannot be brought forward,
+  it raises `EXECUTOR_ERROR` with the target and foreground hwnds in the message.
+- `af.input.*` and `af.cursor.position()` use the DPI-aware AutoIt executor; coordinates are physical screen pixels.
+  For a full-screen screenshot with origin `(0, 0)`, image pixels are screen pixels and can be passed directly
+  to `input.*`. For a window/region/monitor screenshot, add `shot["x"]` and `shot["y"]` to image coordinates
+  or use the `screenX/screenY` returned by locators. `shot["dpi"]` reports the display scale
+  (for example `{"x": 144, "y": 144}` at 150%).
+
+```python
+target = (hit["screenX"], hit["screenY"])
+af.input.move(*target)
+pos = af.cursor.position()
+assert abs(pos["x"] - target[0]) <= 1 and abs(pos["y"] - target[1]) <= 1
+```
+
+Use `af.cursor.position()` for this sanity check. A direct Win32 `GetCursorPos` or `MouseMove` call from a
+DPI-unaware Python process via `ctypes` may use virtualized coordinates; use the AutoIt Flow APIs and
+`screenX/screenY` results instead. If activation fails or reports a foreground hwnd of 0, check the target
+application's state (modal dialogs, corrupt saved settings/options, or an app still starting) before retrying.
 
 ## 4. Observe first, coordinates as fallback
 

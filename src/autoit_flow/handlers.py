@@ -182,13 +182,35 @@ def _template_output_path(runtime, args: dict[str, Any], fallback_name: str) -> 
     return (runtime.paths["templatesDir"] / fallback_name).resolve()
 
 
+def _activate_window(ctx, window: dict[str, Any]) -> dict[str, Any]:
+    """Activate ``window`` and return its refreshed window record."""
+    try:
+        data = ctx.exec("window.activate", {"hwnd": window["hwnd"]})
+    except AfError as exc:
+        if exc.code == "EXECUTOR_ERROR":
+            raise AfError(
+                exc.code,
+                exc.message,
+                hint="If activation keeps failing, bring the window forward manually once, "
+                     "dismiss modal dialogs, and check the target app's state or saved settings. "
+                     "A foreground hwnd of 0 can indicate an unhealthy app or a desktop transition.",
+                details=exc.details,
+            ) from exc
+        raise
+    if isinstance(data, dict):
+        merged = {**window, **data}
+        if "active" not in data:
+            merged["active"] = True
+        return merged
+    return {**window, "active": True}
+
+
 def _activate_if_requested(ctx, args: dict[str, Any]) -> dict[str, Any] | None:
     sel = selector_from_args(args, ["window", "selector", "match"])
     if not sel:
         return None
     window = resolve_window(ctx, args, ["window", "selector", "match"])
-    ctx.exec("window.activate", {"hwnd": window["hwnd"]})
-    return window
+    return _activate_window(ctx, window)
 
 
 def _capture_params(ctx, args: dict[str, Any], output: Path, *,
@@ -289,8 +311,8 @@ def window_info(args: dict[str, Any], ctx) -> dict[str, Any]:
 
 def window_activate(args: dict[str, Any], ctx) -> dict[str, Any]:
     window = resolve_window(ctx, args)
-    ctx.exec("window.activate", {"hwnd": window["hwnd"]})
-    return {"hwnd": window["hwnd"], "window": window}
+    window = _activate_window(ctx, window)
+    return {"hwnd": window["hwnd"], "active": bool(window.get("active")), "window": window}
 
 
 def window_close(args: dict[str, Any], ctx) -> dict[str, Any]:
@@ -561,6 +583,47 @@ def input_click(args: dict[str, Any], ctx) -> dict[str, Any]:
             for key in ("id", "type", "text", "bbox", "clickable")
             if key in source_element
         }
+    return out
+
+
+def input_scroll(args: dict[str, Any], ctx) -> dict[str, Any]:
+    direction = (_opt_string(args.get("direction"), "direction") or "down").strip().lower()
+    if direction not in ("up", "down", "left", "right"):
+        raise AfError("USAGE_ERROR", 'direction must be up | down | left | right',
+                      hint='Use direction="down" and a positive steps value to scroll down.')
+    raw_steps = args.get("steps", 1)
+    steps = _opt_number(raw_steps, "steps")
+    if steps is None:
+        steps = 1
+    if steps != int(steps) or steps < 1:
+        raise AfError("USAGE_ERROR", "steps must be a positive integer",
+                      hint="One step equals one standard wheel notch (120 units).")
+    step_count = int(steps)
+    x = _opt_number(args.get("x"), "x")
+    y = _opt_number(args.get("y"), "y")
+    if (x is None) != (y is None):
+        raise AfError("USAGE_ERROR", "x and y must be provided together")
+    window = _activate_if_requested(ctx, args)
+    params: dict[str, Any] = {"direction": direction, "steps": step_count}
+    if x is not None:
+        params["x"] = x
+        params["y"] = y
+    mods = _parse_mods(args.get("mods"))
+    if mods:
+        params["mods"] = mods
+    data = ctx.exec("input.scroll", params)
+    out: dict[str, Any] = {"direction": direction, "steps": step_count}
+    if isinstance(data, dict):
+        for key in ("delta", "horizontal", "x", "y"):
+            if key in data:
+                out[key] = data[key]
+    if x is not None:
+        out.setdefault("x", x)
+        out.setdefault("y", y)
+    if mods:
+        out["mods"] = mods
+    if window:
+        out["window"] = window
     return out
 
 
@@ -1493,6 +1556,7 @@ def register_core_handlers(runtime) -> None:
         "screen.info": screen_info,
         "cursor.position": cursor_position,
         "input.click": input_click,
+        "input.scroll": input_scroll,
         "input.move": input_move,
         "input.drag": input_drag,
         "input.stroke": input_stroke,

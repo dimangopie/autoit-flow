@@ -48,6 +48,10 @@ This document records module boundaries, data conventions, and the AutoIt execut
   `layout` field and the element list into the `elements` field, and registers element IDs (the snapshot carries `snapshotId`). The latter two share one screenshot.
   `input.click(element=<element>)` or `input.click(element_id="<id>")` clicks at the element's `screenX/screenY`;
   an unregistered ID raises `TARGET_NOT_FOUND`, and an element missing screen coordinates raises `USAGE_ERROR`.
+  `input.scroll` returns `{ direction, steps, delta, horizontal, x, y }`; `direction` is `up`/`down`/`left`/`right`
+  and each step is one 120-unit wheel notch. `windows.activate` returns `{ hwnd, active, window }` after
+  refreshing the window record; it includes the foreground-lock fallbacks and reports target/foreground hwnds
+  in the error message when activation fails.
   Window records from `windows.list/info` contain `x/y/width/height/rect` and `pid/class/title/visible/active`;
   when `process` queries a higher-integrity window from a low-integrity process, the result may be empty and it should fall back to `title/class/pid/hwnd`.
 - Errors are uniformly raised as `AfError(code, message, hint?, details?)`. Error codes: `USAGE_ERROR`,
@@ -55,9 +59,12 @@ This document records module boundaries, data conventions, and the AutoIt execut
   `CONFIG_ERROR`, `EXECUTOR_ERROR`, `OBSERVE_UNAVAILABLE`, `MODEL_DOWNLOAD_ERROR`,
   `DETECT_ERROR`, `DEPENDENCY_ERROR`, `INTERNAL_ERROR`, `UIPI_BLOCKED`, `REMOTE_UNAVAILABLE`,
   `REMOTE_ERROR`, `REMOTE_UNSUPPORTED`.
-- `input.click/move/key/type` pre-checks the integrity levels of the target window and the Runtime; if the target is higher, it raises
+- `input.click/move/scroll/key/type` pre-checks the integrity levels of the target window and the Runtime; if the target is higher, it raises
   `UIPI_BLOCKED` instead of silently failing to send. The hot Runtime
   daemon must be started in a normal (Medium or higher) interactive desktop session; processes downgraded to Low by a sandbox can only drive windows that are also Low.
+- Screen coordinates and `cursor.position` are physical pixels from the DPI-aware AutoIt executor. Image pixels from a
+  window/region screenshot need the screenshot origin (`shot["x"]`, `shot["y"]`); locator results expose screen coordinates.
+  Use `input.move` followed by `cursor.position` for a calibration check; raw `GetCursorPos` from a DPI-unaware process can differ.
 - Every action is written to `<data directory>/traces/`; `Runtime.last_trace_id` points to the most recent call,
   and `traces.recent(limit)` and `traces.show(trace_id)` read them.
 
@@ -79,7 +86,7 @@ The data directory is determined by `AF_HOME`, defaulting to `%APPDATA%\autoit-f
 - Encoding is uniformly UTF-8; logs must not be written to stdout; parameter validation failures return `USAGE_ERROR`, a missing target returns
   `TARGET_NOT_FOUND`, and execution failures return `EXECUTOR_ERROR`.
 - Commands include: `ping`, `window.list/info/activate/close/show/move/tree`, `uia.query`, `screen.capture`,
-  `cursor.position`, `input.click/move/drag/key/type`, `input.settext`, `clipboard.get/set`,
+  `cursor.position`, `input.click/scroll/move/drag/key/type`, `input.settext`, `clipboard.get/set`,
   `process.list/start/kill`, `wait.for`, `window.capture`, etc.; the corresponding client wrappers are in
   `handlers.py` and the `Runtime` namespaces.
 - Python-side observation commands (which do not go through the AutoIt executor): `ocr.read/find`, `image.*`, `template.*`, `detect.*`,

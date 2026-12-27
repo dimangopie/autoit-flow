@@ -9,7 +9,7 @@
 Func _SendMouseInput($iFlags, $iDx, $iDy, $iData)
 	Local $t
 	If @AutoItX64 Then
-		$t = DllStructCreate("dword type; dword pad1; long dx; long dy; dword mouseData; dword dwFlags; dword time; dword pad2; ptr extra")
+		$t = DllStructCreate("dword type; dword pad1; long dx; long dy; long mouseData; dword dwFlags; dword time; dword pad2; ptr extra")
 		DllStructSetData($t, "type", 0)
 		DllStructSetData($t, "pad1", 0)
 		DllStructSetData($t, "dx", $iDx)
@@ -20,7 +20,7 @@ Func _SendMouseInput($iFlags, $iDx, $iDy, $iData)
 		DllStructSetData($t, "pad2", 0)
 		DllStructSetData($t, "extra", 0)
 	Else
-		$t = DllStructCreate("dword type; long dx; long dy; dword mouseData; dword dwFlags; dword time; ptr extra")
+		$t = DllStructCreate("dword type; long dx; long dy; long mouseData; dword dwFlags; dword time; ptr extra")
 		DllStructSetData($t, "type", 0)
 		DllStructSetData($t, "dx", $iDx)
 		DllStructSetData($t, "dy", $iDy)
@@ -122,6 +122,12 @@ Func _MouseMoveAbs($iX, $iY)
 	; MOVE (0x0001) | ABSOLUTE (0x8000) | VIRTUALDESK (0x4000): coordinates are
 	; normalized against the whole virtual desktop (multi-monitor aware).
 	Return _MouseEvent(0xC001, $iX, $iY)
+EndFunc
+
+Func _SendMouseWheel($iDelta, $bHorizontal)
+	Local $iFlags = 0x0800 ; MOUSEEVENTF_WHEEL
+	If $bHorizontal Then $iFlags = 0x1000 ; MOUSEEVENTF_HWHEEL
+	Return _SendMouseInput($iFlags, 0, 0, $iDelta)
 EndFunc
 
 ; ---------------------------------------------------------------------------
@@ -534,6 +540,83 @@ Func _CmdInputClick($p)
 	Local $d = _NewDict()
 	$d.Item("x") = $iX
 	$d.Item("y") = $iY
+	_Ok($d)
+EndFunc
+
+Func _CmdInputScroll($p)
+	Local $sDirection = StringLower(StringStripWS(String(_Get($p, "direction", "down")), 8))
+	Local $iSteps = Round(_ToNum(_Get($p, "steps", 1), 1))
+	If $iSteps < 1 Then
+		_Fail("USAGE_ERROR", "steps must be a positive integer")
+		Return
+	EndIf
+	Local $iDelta = 0, $bHorizontal = False
+	Switch $sDirection
+		Case "up"
+			$iDelta = 120
+		Case "down"
+			$iDelta = -120
+		Case "left"
+			$iDelta = -120
+			$bHorizontal = True
+		Case "right"
+			$iDelta = 120
+			$bHorizontal = True
+		Case Else
+			_Fail("USAGE_ERROR", "direction must be up, down, left, or right")
+			Return
+	EndSwitch
+	Local $bHasX = _Has($p, "x"), $bHasY = _Has($p, "y")
+	If $bHasX <> $bHasY Then
+		_Fail("USAGE_ERROR", "x and y must be provided together")
+		Return
+	EndIf
+	Local $iX = 0, $iY = 0
+	If $bHasX Then
+		$iX = Round(_ToNum(_Get($p, "x", 0)))
+		$iY = Round(_ToNum(_Get($p, "y", 0)))
+		If Not _AfAssertInputAllowed(_AfWindowAtPoint($iX, $iY)) Then Return
+		_MouseMoveAbs($iX, $iY)
+		Sleep(30)
+	Else
+		Local $aPos = _CursorPos()
+		If @error Then
+			_Fail("EXECUTOR_ERROR", "GetCursorPos failed")
+			Return
+		EndIf
+		$iX = $aPos[0]
+		$iY = $aPos[1]
+		If Not _AfAssertInputAllowed(_AfWindowAtPoint($iX, $iY)) Then Return
+	EndIf
+	Local $aMods = _ParseMods(_Get($p, "mods", ""))
+	Local $bModsDown = False
+	If UBound($aMods) > 0 Then
+		_ModsDown($aMods)
+		$bModsDown = True
+	EndIf
+	For $i = 1 To $iSteps
+		If Not _SendMouseWheel($iDelta, $bHorizontal) Then
+			If $bModsDown Then _ModsUp($aMods)
+			_Fail("EXECUTOR_ERROR", "SendInput mouse wheel failed")
+			Return
+		EndIf
+		If $i < $iSteps Then Sleep(30)
+	Next
+	If $bModsDown Then _ModsUp($aMods)
+	Local $aAfter = _CursorPos()
+	Local $iCursorError = @error
+	Local $d = _NewDict()
+	$d.Item("direction") = $sDirection
+	$d.Item("steps") = $iSteps
+	$d.Item("delta") = $iDelta * $iSteps
+	$d.Item("horizontal") = $bHorizontal
+	If Not $iCursorError Then
+		$d.Item("x") = $aAfter[0]
+		$d.Item("y") = $aAfter[1]
+	Else
+		$d.Item("x") = $iX
+		$d.Item("y") = $iY
+	EndIf
 	_Ok($d)
 EndFunc
 

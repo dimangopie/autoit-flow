@@ -344,6 +344,28 @@ af.input.click(element_id=hit["id"])
   cannot cross the boundary (keep them local); `watch.wait` returning a dict is fine.
 - `af.shutdown()` stops the daemon; `af.close()`/`with` does not. Use a local `Runtime` when
   cross-script reuse is not needed.
-- The example above replaces the old `time.sleep(25)` + `next(... by hwnd ...)` pattern with
-  `wait.for_`/`watch.wait` and semantic selectors; `health()` fails fast when the daemon is absent,
+- The example above uses `wait.for_`/`watch.wait` and semantic selectors; `health()` fails fast when the daemon is absent,
   and screenshot coordinates need `origin` before clicking.
+
+## 12. Wheel scrolling and coordinate checks
+
+```python
+from autoit_flow import Runtime
+
+with Runtime() as af:
+    af.windows.activate(title="Your App")
+    af.input.scroll("down", 3, x=1200, y=800)   # 3 wheel notches at that screen point
+    af.input.move(1200, 800)
+    print(af.cursor.position())                 # should report about (1200, 800)
+```
+
+- `input.scroll(direction, steps, x=None, y=None, mods=None, window=None)` supports `up`, `down`,
+  `left`, and `right`; each step is 120 wheel units. Pass `window=` to activate a target first, or
+  call `windows.activate(...)` separately. Verify the visible result: a wheel event does not prove a
+  specific row or node was reached.
+- Use `windows.activate(...)` instead of custom AttachThreadInput/SetForegroundWindow wrappers; it
+  returns the refreshed window record and raises with a hint if the app cannot be brought forward.
+- For window/region screenshots, add `shot["x"]`/`shot["y"]` to image coordinates or use locator
+  `screenX/screenY`; a full-screen screenshot starts at `(0,0)`. Compare `input.move` with
+  `cursor.position` for a quick calibration check. Do not use a raw `ctypes` `GetCursorPos` from a
+  DPI-unaware Python process to calibrate.

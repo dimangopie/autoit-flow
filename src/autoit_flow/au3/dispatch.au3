@@ -25,9 +25,9 @@
 
 ; Make this process per-monitor DPI aware so every coordinate and rectangle is
 ; in physical screen pixels.
-If Not DllCall("user32.dll", "bool", "SetProcessDPIAware")[0] Then
-	; Fall back to the newer API for per-monitor awareness when available.
-	DllCall("user32.dll", "bool", "SetProcessDpiAwarenessContext", "ptr", -4)
+If Not DllCall("user32.dll", "bool", "SetProcessDpiAwarenessContext", "ptr", -4)[0] Then
+	; Older Windows versions do not provide the per-monitor context API.
+	DllCall("user32.dll", "bool", "SetProcessDPIAware")
 EndIf
 
 Func _ReadRequest($sPath)
@@ -132,6 +132,8 @@ Switch $sCommand
 		_CmdProcessKill($vParams)
 	Case "input.click"
 		_CmdInputClick($vParams)
+	Case "input.scroll"
+		_CmdInputScroll($vParams)
 	Case "input.move"
 		_CmdInputMove($vParams)
 	Case "input.drag"

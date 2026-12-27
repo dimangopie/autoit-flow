@@ -38,12 +38,16 @@ In terminology, for users and Agents an **action** refers to a combination of on
    `af.layout.analyze(...)`, `af.template.match(...)`, `af.detect.find(...)` (COCO objects).
 2. **Decide**: use OCR/semantic layout/template/color/selector/detection to identify the target and obtain screen coordinates; for generic UI buttons, input fields, and text
    prefer the control tree/OCR/`layout`, use templates for icons or fixed-style elements, and `detect` for object targets.
-3. **Act**: `af.input.click(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)` / `af.input.stroke(...)`.
+3. **Act**: `af.input.click(...)` / `af.input.scroll(...)` / `af.input.key(...)` / `af.input.type(...)` / `af.input.drag(...)` / `af.input.stroke(...)`.
 4. **Verify**: take another screenshot or OCR to confirm that the state changed.
 5. **Reuse**: when a task repeats, turn successful steps into standard functions (locate function, action function, verify function), put them in the
    `autoit-flow/automation/` module and compose them; place templates, scripts, and docs in
    `autoit-flow/templates/`, `autoit-flow/scripts/`, `autoit-flow/docs/` respectively;
    verify with unit tests or a real-machine script before reuse.
+
+`af.windows.activate(...)` already tries the foreground-lock fallbacks and returns the refreshed window record;
+input coordinates are physical screen pixels. See [Window activation and coordinate calibration](../02-commands/README.md#312-window-activation-and-coordinate-calibration)
+for the built-in activation behavior, DPI handling, and calibration check; do not add a raw Win32 activation wrapper.
 
 ## 4. Minimal example
 

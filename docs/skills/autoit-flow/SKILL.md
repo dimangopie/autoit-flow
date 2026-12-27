@@ -375,6 +375,16 @@ script exists under `scripts/` inside the project. `build_skill.py` validates fi
   `af.input.click(hit["screenX"], hit["screenY"])`. The same applies to `image.find`,
   `template.match`, `layout.find` (prefer `input.click(element=hit)`/`element_id=...`) and
   `observe(...)["elements"]`. Pass OCR `boxes[]`/sampled colors to pure helpers; never recompute.
+- `windows.activate(...)` already handles the foreground-lock fallback and returns `{hwnd, active, window}`
+  with the refreshed record. Use it (or `window=` on input calls) instead of adding a custom
+  AttachThreadInput/SetForegroundWindow wrapper.
+- `input.scroll(direction="down", steps=1, x=None, y=None, ...)` scrolls one wheel notch per step
+  (`up`/`down`/`left`/`right`); `x`/`y` move the pointer first. It returns the signed `delta`,
+  `horizontal`, and pointer position. Verify the new UI state; scrolling does not guarantee a target.
+- To sanity-check coordinates, call `af.input.move(x, y)` and compare with `af.cursor.position()`
+  (within about 1 px). Full-screen screenshot pixels are directly usable; for window/region captures
+  add `shot["x"]`/`shot["y"]` or use `screenX/screenY`. `shot["dpi"]` shows the display scale. Do not
+  calibrate with raw `ctypes` `GetCursorPos` from a DPI-unaware Python process.
 
 ## Custom vision callbacks
 
@@ -435,7 +445,7 @@ af.close()               # detaches only; daemon keeps running for other scripts
   `watch.register_observer` cannot cross the RPC boundary: keep them in a local Runtime
   (`REMOTE_UNSUPPORTED` / `USAGE_ERROR`). `watch.wait` returning a dict works subject to timeout.
 - **Integrity (Windows UIPI):** synthetic input only reaches windows whose integrity is not higher than
-  the Runtime process. `input.click/move/key/type` preflight the target's integrity and raise
+  the Runtime process. `input.click/move/scroll/key/type` preflight the target's integrity and raise
   `UIPI_BLOCKED` instead of silently succeeding when it is too low. Start the daemon from a normal
   Medium/High-integrity interactive desktop session; a shell forced to Low cannot drive Medium apps,
   and input there may be dropped without changing the UI. The same low-integrity context may leave
@@ -445,6 +455,7 @@ af.close()               # detaches only; daemon keeps running for other scripts
   `windows.list(visible_only=True)` / `windows.info(hwnd=...)`;
   `ocr.read(image=None, rect=None, scale=...)`; `ocr.find(text, image=None, origin=None, ...)`;
   `input.click(x=None, y=None, button="left", window=..., target=..., element=..., element_id=None)`;
+  `input.scroll(direction="down", steps=1, x=None, y=None, window=...)`;
   `input.type(text, delay_ms=None, window=...)`; `input.key(keys, window=...)`;
   `input.set_text(text, window=..., control_id=None, control_class=None)`;
   `wait.for_(kind, timeout_ms=..., **selector)`;
@@ -490,6 +501,11 @@ result.
   the daemon from a normal interactive session. A Low-integrity shell cannot drive Medium windows.
   `input.type/key` are preflighted for target integrity too; low-integrity `windows.list` may omit
   `process` names.
+- **Activation keeps failing or the foreground hwnd is 0:** call `windows.activate(...)`, check the
+  returned `window.active`, and look for modal dialogs or an invalid app state (corrupt settings or
+  save files, an app still starting). The executor already tries WinActivate, an ALT unlock, and
+  AttachThreadInput + BringWindowToTop/SetForegroundWindow/SetFocus; do not wrap it in a custom Win32
+  activation helper. Bring the app forward manually or restart it if needed.
 - **UIA is slow/empty on a Chromium/Electron app:** use a shallow probe first; treat
   `timedOut=True` as a signal to switch to screenshot + OCR/layout.
 - **A click opened a menu/popup but the window screenshot is unchanged:** popups and owned menus are

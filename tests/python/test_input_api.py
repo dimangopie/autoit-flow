@@ -1,4 +1,4 @@
-"""Input drag/stroke argument and speed conversion tests."""
+"""Input drag/stroke/scroll argument tests."""
 
 from __future__ import annotations
 
@@ -84,6 +84,50 @@ class InputStrokeTests(unittest.TestCase):
                     self.assertEqual(args["points"], [(1, 2), (30, 40), (60, 20)])
                     self.assertEqual(args["speed"], 300)
                     self.assertEqual(args["steps"], 30)
+            finally:
+                rt.close()
+
+
+class InputScrollTests(unittest.TestCase):
+    def test_scroll_forwards_direction_steps_position_and_mods(self):
+        ctx = FakeContext()
+        result = handlers.input_scroll(
+            {"direction": "Up", "steps": 3, "x": 120, "y": 80, "mods": "ctrl"}, ctx)
+        action, params = ctx.calls[0]
+        self.assertEqual(action, "input.scroll")
+        self.assertEqual(params["direction"], "up")
+        self.assertEqual(params["steps"], 3)
+        self.assertEqual((params["x"], params["y"]), (120.0, 80.0))
+        self.assertEqual(params["mods"], ["ctrl"])
+        self.assertEqual(result["direction"], "up")
+        self.assertEqual(result["steps"], 3)
+
+    def test_scroll_validation(self):
+        with self.assertRaises(AfError) as cm:
+            handlers.input_scroll({"direction": "sideways"}, FakeContext())
+        self.assertEqual(cm.exception.code, "USAGE_ERROR")
+        for bad_steps in (0, -1, 1.5):
+            with self.assertRaises(AfError) as cm:
+                handlers.input_scroll({"steps": bad_steps}, FakeContext())
+            self.assertEqual(cm.exception.code, "USAGE_ERROR")
+        with self.assertRaises(AfError) as cm:
+            handlers.input_scroll({"x": 10}, FakeContext())
+        self.assertEqual(cm.exception.code, "USAGE_ERROR")
+
+    def test_runtime_scroll_forwards_semantics(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            rt = Runtime(data_dir=Path(tmp) / "data")
+            try:
+                with mock.patch.object(rt, "call", return_value={"ok": True}) as call:
+                    rt.input.scroll("down", 2, x=10, y=20, mods=["shift"],
+                                    window={"title": "App"})
+                    action, args = call.call_args.args
+                    self.assertEqual(action, "input.scroll")
+                    self.assertEqual(args["direction"], "down")
+                    self.assertEqual(args["steps"], 2)
+                    self.assertEqual((args["x"], args["y"]), (10, 20))
+                    self.assertEqual(args["mods"], ["shift"])
+                    self.assertEqual(args["window"], {"title": "App"})
             finally:
                 rt.close()
 

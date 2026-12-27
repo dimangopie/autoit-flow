@@ -542,6 +542,27 @@ class InputAPI:
             args["elementId"] = element_id
         return self._rt.call("input.click", args)
 
+    def scroll(self, direction: str = "down", steps: int = 1,
+               x: float | None = None, y: float | None = None,
+               mods: Any = None, window: Any = None, **selector: Any) -> dict[str, Any]:
+        """Scroll the mouse wheel at ``(x, y)`` or at the current pointer.
+
+        ``direction`` is up, down, left, or right. Each step is one standard
+        wheel notch (120 units). A window selector activates that window first.
+        """
+        args = _selector_args(selector)
+        args["direction"] = direction
+        args["steps"] = steps
+        if x is not None:
+            args["x"] = x
+        if y is not None:
+            args["y"] = y
+        if mods is not None:
+            args["mods"] = mods
+        if window is not None:
+            args["window"] = window
+        return self._rt.call("input.scroll", args)
+
     def move(self, x: float, y: float, duration_ms: int | None = None) -> dict[str, Any]:
         args: dict[str, Any] = {"x": x, "y": y}
         if duration_ms is not None:
